@@ -1,3 +1,6 @@
+import { goutyAlertaClient, formatNearbyAlerts, distanceMeters } from './gouty-alerta.js';
+let alertaClient = goutyAlertaClient;
+export function configureGoutyAlertaClient(client) { const previous = alertaClient; alertaClient = client || goutyAlertaClient; return previous; }
 import {
   BOT_CONFIG, getStore, getGroupConfig, updateGroupConfig, logEvent,
   addStrike, getStrikes, clearStrikes, addBan, removeBan, getBans,
@@ -10,6 +13,11 @@ const recentMessages = new Map();
 const metadataCache = new Map();
 const METADATA_TTL = 20_000;
 const MAX_PURGE = 50;
+const locationCooldown = new Map();
+const groupLocationThrottle = new Map();
+const LOCATION_REPEAT_MS = 120_000;
+const LOCATION_MOVE_METERS = 250;
+const LOCATION_GROUP_MIN_MS = 2_500;
 
 const digits = value => String(value || '').replace(/\D/g, '');
 const bareJid = jid => String(jid || '').split('@')[0].split(':')[0];
@@ -71,6 +79,39 @@ function messageType(message) {
     ['liveLocationMessage', 'localização ao vivo'], ['productMessage', 'produto'], ['pollCreationMessage', 'enquete']
   ];
   return types.find(([key]) => m[key])?.[1] || '';
+}
+
+export function extractSharedLocation(message) {
+  const m = unwrap(message);
+  const candidates = [
+    m.locationMessage,
+    m.liveLocationMessage,
+    m.liveLocationMessage?.location
+  ].filter(value => value && typeof value === 'object');
+  for (const location of candidates) {
+    const lat = Number(location.degreesLatitude ?? location.latitude ?? location.lat);
+    const lng = Number(location.degreesLongitude ?? location.longitude ?? location.lng);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+      return { lat, lng, live: Boolean(m.liveLocationMessage) };
+    }
+  }
+  return null;
+}
+
+function shouldQuerySharedLocation(groupId, senderId, location, now = Date.now()) {
+  const userKey = `${groupId}:${senderId}`;
+  const previous = locationCooldown.get(userKey);
+  if (previous) {
+    const elapsed = now - previous.at;
+    const moved = distanceMeters(previous.lat, previous.lng, location.lat, location.lng);
+    if (elapsed < LOCATION_REPEAT_MS && moved < LOCATION_MOVE_METERS) return false;
+    if (elapsed < 20_000) return false;
+  }
+  const groupLast = groupLocationThrottle.get(groupId) || 0;
+  if (now - groupLast < LOCATION_GROUP_MIN_MS) return false;
+  locationCooldown.set(userKey, { lat: location.lat, lng: location.lng, at: now });
+  groupLocationThrottle.set(groupId, now);
+  return true;
 }
 
 function normalizeJid(value) {
@@ -335,7 +376,7 @@ async function applyWarning(socket, groupId, target, reason, config, actor = 'GO
 function configSummary(config) {
   const labels = {
     antiLink: 'Bloqueio de links', antiInvite: 'Bloqueio de convites', antiFlood: 'Controle de mensagens em excesso', antiRepeat: 'Bloqueio de repetição',
-    antiWords: 'Bloqueio de palavras', antiMedia: 'Bloqueio de mídias', antiMention: 'Limite de marcações', welcome: 'Boas-vindas', goodbye: 'Despedida'
+    antiWords: 'Bloqueio de palavras', antiMedia: 'Bloqueio de mídias', antiMention: 'Limite de marcações', welcome: 'Boas-vindas', goodbye: 'Despedida', goutyAlerts: 'Consulta GOUTY ALERTA ao receber localização'
   };
   return Object.entries(labels).map(([key, label]) => `${config.features?.[key] ? '🟢' : '⚪'} ${label}`).join('\n');
 }
@@ -381,6 +422,7 @@ function commandMenu(prefix) {
     `• ${prefix}anti-mencao ligar/desligar`,
     `• ${prefix}bem-vindo ligar/desligar`,
     `• ${prefix}despedida ligar/desligar`,
+    `• ${prefix}alertas ligar/desligar — consultar alertas em até 10 km quando alguém compartilhar localização`,
     '',
     '*BOT*',
     `• ${prefix}ativar / ${prefix}pausar`,
@@ -440,14 +482,14 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
     'antirepeticao', 'antipalavra', 'antimedia', 'antimencao', 'addpalavra', 'delpalavra', 'rmpalavra', 'palavras',
     'bemvindo', 'despedida', 'link', 'revogarlink', 'nome', 'descricao', 'apagar', 'del', 'ativarbot', 'desativarbot',
     'config', 'setboasvindas', 'setdespedida', 'setsaida', 'permitirlink', 'removerlink',
-    'adicionar', 'pedidos', 'aprovar', 'aceitar', 'recusar', 'rejeitar', 'aprovacao', 'temporarias', 'entrada', 'getInvite'
+    'adicionar', 'pedidos', 'aprovar', 'aceitar', 'recusar', 'rejeitar', 'aprovacao', 'temporarias', 'entrada', 'getInvite', 'alertas'
   ]);
   if (adminOnly.has(command) && !authorized) return reply('⛔ Este comando é exclusivo dos administradores do grupo.');
 
   const requiresBotAdmin = new Set([
     'ban', 'banir', 'desbanir', 'unban', 'kick', 'expulsar', 'promover', 'rebaixar', 'abrir', 'fechar', 'trancar',
     'destrancar', 'limpar', 'link', 'revogarlink', 'nome', 'descricao', 'apagar', 'del', 'ativarbot', 'mute', 'silenciar',
-    'adicionar', 'pedidos', 'aprovar', 'aceitar', 'recusar', 'rejeitar', 'aprovacao', 'temporarias', 'entrada', 'getInvite'
+    'adicionar', 'pedidos', 'aprovar', 'aceitar', 'recusar', 'rejeitar', 'aprovacao', 'temporarias', 'entrada', 'getInvite', 'alertas'
   ]);
   if (requiresBotAdmin.has(command) && !botAdmin) return reply('⚠️ Promova o GOUTY BOT a administrador para executar esta ação.');
 
@@ -461,8 +503,20 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
   }
   if (['status', 'statusbot'].includes(command)) {
     const enabled = Object.entries(config.features || {}).filter(([, value]) => value).length;
-    return reply(`╭━━〔 *GOUTY BOT V1* 〕━━╮\n│ Grupo: ${metadata.subject || 'Sem nome'}\n│ Gerenciamento: ${config.active ? 'ATIVO' : 'PAUSADO'}\n│ Bot é ADM: ${botAdmin ? 'SIM' : 'NÃO'}\n│ Proteções: ${enabled}/9\n│ Membros: ${(metadata.participants || []).length}\n╰━━━━━━━━━━━━━━━━━━━━╯`);
+    return reply(`╭━━〔 *GOUTY BOT V1* 〕━━╮\n│ Grupo: ${metadata.subject || 'Sem nome'}\n│ Gerenciamento: ${config.active ? 'ATIVO' : 'PAUSADO'}\n│ Bot é ADM: ${botAdmin ? 'SIM' : 'NÃO'}\n│ Proteções: ${enabled}/10\n│ Membros: ${(metadata.participants || []).length}\n╰━━━━━━━━━━━━━━━━━━━━╯`);
   }
+  if (command === 'alertas') {
+    const enabled = parseToggle(args[0]);
+    if (enabled === null) {
+      return reply(`📍 Consulta do GOUTY ALERTA: ${config.features.goutyAlerts === false ? 'DESLIGADA' : 'LIGADA'}.\nQuando alguém compartilhar uma localização, o bot procura alertas ativos em até 10 km.\nUse ${prefix}alertas ligar ou ${prefix}alertas desligar.`);
+    }
+    updateGroupConfig(groupId, { features: { goutyAlerts: enabled } });
+    config.features.goutyAlerts = enabled;
+    return reply(enabled
+      ? '✅ Consulta GOUTY ALERTA ligada. Ao receber uma localização, vou listar os alertas ativos em até 10 km.'
+      : '⏸️ Consulta GOUTY ALERTA desligada neste grupo.');
+  }
+
   if (command === 'ativarbot') {
     if (!botAdmin) return reply('⚠️ Primeiro promova o GOUTY BOT a administrador deste grupo.');
     updateGroupConfig(groupId, { active: true, botIsAdmin: true });
@@ -488,7 +542,7 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
 
   if (command === 'info') {
     const admins = (metadata.participants || []).filter(isAdminParticipant).length;
-    return reply(`📋 *${metadata.subject || 'Grupo'}*\nParticipantes: ${(metadata.participants || []).length}\nAdministradores: ${admins}\nGOUTY BOT: ${config.active ? 'ativo' : 'pausado'}\nProteções: ${Object.values(config.features || {}).filter(Boolean).length}/9`);
+    return reply(`📋 *${metadata.subject || 'Grupo'}*\nParticipantes: ${(metadata.participants || []).length}\nAdministradores: ${admins}\nGOUTY BOT: ${config.active ? 'ativo' : 'pausado'}\nProteções: ${Object.values(config.features || {}).filter(Boolean).length}/10`);
   }
   if (command === 'admins') {
     const admins = (metadata.participants || []).filter(isAdminParticipant);
@@ -736,6 +790,8 @@ function sweepCaches(now = Date.now()) {
   lastCacheSweep = now;
   for (const [key, entry] of metadataCache) if (now - entry.at > METADATA_TTL * 5) metadataCache.delete(key);
   for (const [key, entry] of repeatedMap) if (now - entry.at > 10 * 60_000) repeatedMap.delete(key);
+  for (const [key, entry] of locationCooldown) if (now - entry.at > 10 * 60_000) locationCooldown.delete(key);
+  for (const [key, at] of groupLocationThrottle) if (now - at > 10 * 60_000) groupLocationThrottle.delete(key);
   for (const [key, entries] of floodMap) {
     const fresh = entries.filter(at => now - at < 2 * 60_000);
     if (fresh.length) floodMap.set(key, fresh); else floodMap.delete(key);
@@ -800,6 +856,28 @@ export async function handleGroupMessage(socket, msg) {
     } catch (error) {
       logEvent('comando', `Erro em ${command}: ${error.message}`, 'error', { groupId });
       await socket.sendMessage(groupId, { text: `❌ Não consegui concluir ${prefix}${command}: ${error.message}` }, { quoted: msg }).catch(() => {});
+    }
+    rememberMessage(groupId, msg.key);
+    return;
+  }
+
+  const sharedLocation = extractSharedLocation(msg.message);
+  const containsLocation = Boolean(unwrap(msg.message).locationMessage || unwrap(msg.message).liveLocationMessage);
+  if (containsLocation && config.features.goutyAlerts !== false) {
+    if (!sharedLocation) {
+      await socket.sendMessage(groupId, { text: '⚠️ Não consegui ler as coordenadas desta localização. Envie a localização novamente.' }, { quoted: msg }).catch(() => {});
+      rememberMessage(groupId, msg.key);
+      return;
+    }
+    if (shouldQuerySharedLocation(groupId, sender, sharedLocation)) {
+      try {
+        const result = await alertaClient.query(sharedLocation.lat, sharedLocation.lng, 10);
+        await socket.sendMessage(groupId, { text: formatNearbyAlerts(result, 10) }, { quoted: msg });
+        logEvent('gouty-alerta', `${result.count} alerta(s) consultado(s) em raio de 10 km.`, 'info', { groupId });
+      } catch (error) {
+        logEvent('gouty-alerta', `Falha na consulta: ${error.message}`, 'warning', { groupId });
+        await socket.sendMessage(groupId, { text: '⚠️ Não consegui consultar o GOUTY ALERTA agora. Verifique a internet e tente novamente em instantes.' }, { quoted: msg }).catch(() => {});
+      }
     }
     rememberMessage(groupId, msg.key);
     return;

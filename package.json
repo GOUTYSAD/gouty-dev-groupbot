@@ -1,6 +1,6 @@
 {
   "name": "gouty-bot-v1",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": false,
   "description": "GOUTY BOT V1 — administração simples de grupos do WhatsApp em português.",
   "type": "module",
@@ -13,7 +13,7 @@
     "update": "node scripts/update.js",
     "backup": "node scripts/backup.js",
     "status": "node scripts/status.js",
-    "check": "node --check src/runtime.js && node --check src/pairing-server.js && node --check src/panel-agent.js && node --check src/store.js && node --check src/whatsapp.js && node --check src/connection-policy.js && node --check src/moderation.js && node --check scripts/link.js && node --check scripts/update.js && node --check scripts/backup.js && node --check scripts/status.js && node --check scripts/selftest.js && node --check scripts/pair-fresh.js && node --check scripts/diagnose.js",
+    "check": "node --check src/runtime.js && node --check src/pairing-server.js && node --check src/panel-agent.js && node --check src/store.js && node --check src/whatsapp.js && node --check src/connection-policy.js && node --check src/moderation.js && node --check src/gouty-alerta.js && node --check scripts/link.js && node --check scripts/update.js && node --check scripts/backup.js && node --check scripts/status.js && node --check scripts/selftest.js && node --check scripts/pair-fresh.js && node --check scripts/diagnose.js",
     "selftest": "node scripts/selftest.js",
     "connect": "node src/runtime.js",
     "link": "node scripts/link.js",

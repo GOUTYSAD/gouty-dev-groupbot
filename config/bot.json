@@ -14,7 +14,8 @@
         "antiMedia": false,
         "antiMention": false,
         "welcome": false,
-        "goodbye": false
+        "goodbye": false,
+        "goutyAlerts": true
     },
     "defaultRules": "Respeite os participantes e os administradores. Não envie spam, links não autorizados ou conteúdo ofensivo.",
     "defaultMaxMessages": 6,

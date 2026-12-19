@@ -69,6 +69,33 @@ Envie `!menu` no grupo para ver a lista. Os comandos abaixo são em português. 
 | Aprovar pedido | `!aprovar @pessoa` |
 | Recusar pedido | `!recusar @pessoa` |
 
+## Consultar alertas próximos no GOUTY ALERTA
+
+Quando alguém compartilhar uma localização no grupo, o bot consulta os alertas ativos do GOUTY ALERTA em um raio de 10 km e responde com uma lista ordenada pela distância. A consulta funciona mesmo quando as proteções gerais do grupo estão pausadas.
+
+- Comando `!alertas` mostra a situação da função.
+- `!alertas ligar` ativa a consulta naquele grupo.
+- `!alertas desligar` desativa a consulta naquele grupo.
+- A função vem ligada por padrão em grupos novos e em grupos já cadastrados, mas pode ser desligada por um administrador.
+- Localizações repetidas da mesma pessoa são limitadas para evitar mensagens duplicadas; atualizações de localização ao vivo também passam por controle de frequência.
+- O bot consulta somente alertas ativos e ignora a lista de veículos/usuários próximos que a API também devolve.
+- O token de visitante da API é guardado em `data/gouty-alerta-session.json`, com permissão privada. O token não é publicado no GitHub.
+- A conta visitante tem o compartilhamento de posição explicitamente desligado. A coordenada compartilhada no grupo é enviada ao servidor GOUTY ALERTA apenas para calcular os alertas próximos; o bot não a registra como GPS contínuo.
+- A integração usa a API oficial do próprio projeto GOUTY ALERTA em `https://app.gouty.com.br/alerta/api.php`. O link com `r=Q7F5NW` é de instalação/indicação, não é a credencial da API.
+
+Exemplo de resposta:
+
+```text
+📍 GOUTY ALERTA — RAIO DE 10 KM
+
+1. 🚔 Blitz — 750 m
+   📌 Avenida de teste
+   🕒 há 4 min
+   ✅ 2 confirmações
+```
+
+Se não houver alertas ativos, o bot informa isso. Se a API estiver indisponível, ele avisa que não conseguiu consultar — não apresenta uma lista vazia como se a consulta tivesse sido concluída.
+
 ## Ligar e desligar proteções
 
 Use sempre as palavras **ligar** ou **desligar**:

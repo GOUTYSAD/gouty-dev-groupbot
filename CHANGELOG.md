@@ -1,5 +1,18 @@
 # Histórico de versões — GOUTY BOT V1
 
+## 1.0.3 — Integração com GOUTY ALERTA
+
+- Ao receber localização estática ou ao vivo em um grupo, consulta alertas ativos em até 10 km.
+- Lista alertas por proximidade, com tipo, distância, endereço, horário e confirmações.
+- Inclui `!alertas`, `!alertas ligar` e `!alertas desligar` para controle por grupo.
+- Usa o endpoint real `api.php?p=join`, `api.php?p=me` e `api.php?p=sync` do GOUTY ALERTA.
+- Cria uma sessão visitante única e guarda o token localmente com permissão 600.
+- Desativa explicitamente o compartilhamento de posição da conta visitante e consulta com `gps:false` e `share:false`.
+- Não retransmite os dados de veículos próximos nem telefones de alertas SOS.
+- Adiciona controle de frequência para evitar consultas e respostas duplicadas em localizações repetidas/ao vivo.
+- Se a API falhar, informa o erro em vez de afirmar que não há alertas.
+- Testes simulados cobrem autenticação de visitante, raio, resposta, privacidade e acionamento por localização.
+
 ## 1.0.2 — Português simples
 
 - Menu principal reescrito em português do Brasil.

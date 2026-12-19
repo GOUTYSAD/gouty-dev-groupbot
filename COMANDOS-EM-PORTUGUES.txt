@@ -39,6 +39,7 @@ PROTEÇÃO:
 !anti-mencao ligar/desligar
 !bem-vindo ligar/desligar
 !despedida ligar/desligar
+!alertas ligar/desligar — buscar alertas a até 10 km quando alguém enviar localização
 
 BOT:
 !ativar

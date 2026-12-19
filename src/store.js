@@ -17,7 +17,8 @@ const BASE_FEATURES = {
   antiMedia: false,
   antiMention: false,
   welcome: false,
-  goodbye: false
+  goodbye: false,
+  goutyAlerts: true
 };
 
 const FALLBACK_CONFIG = {
