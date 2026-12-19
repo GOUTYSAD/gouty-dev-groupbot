@@ -14,7 +14,14 @@ const MAX_PURGE = 50;
 const digits = value => String(value || '').replace(/\D/g, '');
 const bareJid = jid => String(jid || '').split('@')[0].split(':')[0];
 const isGroup = jid => String(jid || '').endsWith('@g.us');
-const isAdminParticipant = participant => ['admin', 'superadmin'].includes(participant?.admin) || participant?.isAdmin === true;
+const isAdminParticipant = participant => {
+  if (!participant || typeof participant !== 'object') return false;
+  const role = String(participant.admin ?? participant.role ?? '').toLowerCase();
+  return ['admin', 'superadmin', 'administrator', 'owner'].includes(role)
+    || participant.admin === true
+    || participant.isAdmin === true
+    || participant.isSuperAdmin === true;
+};
 const unwrap = message => {
   let current = message || {};
   for (let i = 0; i < 7; i += 1) {
@@ -66,34 +73,65 @@ function messageType(message) {
   return types.find(([key]) => m[key])?.[1] || '';
 }
 
+function normalizeJid(value) {
+  return String(value || '').trim().toLowerCase().replace(/:\d+(?=@)/g, '');
+}
+
+function identityParts(value) {
+  if (Array.isArray(value)) return value.flatMap(identityParts);
+  if (!value) return [];
+  if (typeof value === 'object') {
+    const entries = [
+      ['id', value.id], ['jid', value.jid], ['lid', value.lid],
+      ['phoneNumber', value.phoneNumber], ['participantAlt', value.participantAlt],
+      ['participantPn', value.participantPn], ['participantLid', value.participantLid]
+    ];
+    return entries.flatMap(([field, raw]) => {
+      if (!raw) return [];
+      const normalized = normalizeJid(raw);
+      const out = [normalized];
+      // Only phone-number fields and standard phone JIDs are compared numerically.
+      // An @lid identifier is never interpreted as a phone number.
+      if (field === 'phoneNumber' || normalized.endsWith('@s.whatsapp.net')) {
+        const number = digits(normalized);
+        if (number.length >= 10 && number.length <= 15) out.push(`phone:${number}`);
+      }
+      return out;
+    });
+  }
+  const normalized = normalizeJid(value);
+  if (!normalized) return [];
+  const out = [normalized];
+  if (normalized.endsWith('@s.whatsapp.net') || !normalized.includes('@')) {
+    const number = digits(normalized);
+    if (number.length >= 10 && number.length <= 15) out.push(`phone:${number}`);
+  }
+  return out;
+}
+
 function sameParticipant(a, b) {
-  if (!a || !b) return false;
-  const candidates = value => new Set([String(value.id || ''), String(value.jid || ''), String(value.lid || ''), String(value.phoneNumber || '')].filter(Boolean));
-  const left = candidates(typeof a === 'string' ? { id: a } : a);
-  const right = candidates(typeof b === 'string' ? { id: b } : b);
-  for (const x of left) if (right.has(x)) return true;
-  const leftPhone = digits(typeof a === 'string' ? a : (a.phoneNumber || a.id || a.lid));
-  const rightPhone = digits(typeof b === 'string' ? b : (b.phoneNumber || b.id || b.lid));
-  return Boolean(leftPhone && rightPhone && leftPhone === rightPhone);
+  const left = new Set(identityParts(a));
+  return identityParts(b).some(value => left.has(value));
 }
 
 function findParticipant(metadata, jid) {
   if (!jid) return null;
-  return (metadata?.participants || []).find(participant => sameParticipant(participant, String(jid))) || null;
+  const candidates = Array.isArray(jid) ? jid : [jid];
+  return (metadata?.participants || []).find(participant => candidates.some(candidate => sameParticipant(participant, candidate))) || null;
 }
 
 function matchesOwner(jid, metadata) {
   const ownerNumber = digits(getStore().settings.ownerNumber);
   if (!ownerNumber) return false;
-  if (digits(jid) === ownerNumber) return true;
-  const member = findParticipant(metadata, jid);
-  return Boolean(member && digits(member.phoneNumber || member.id || member.lid) === ownerNumber);
+  const candidates = Array.isArray(jid) ? jid : [jid];
+  if (candidates.some(candidate => identityParts(candidate).includes(`phone:${ownerNumber}`))) return true;
+  const member = findParticipant(metadata, candidates);
+  return Boolean(member && identityParts(member).includes(`phone:${ownerNumber}`));
 }
 
 function isBotAdmin(socket, metadata) {
-  const botMember = findParticipant(metadata, socket?.user?.id || '')
-    || (metadata?.participants || []).find(p => digits(p.phoneNumber) && digits(p.phoneNumber) === digits(socket?.user?.id));
-  return isAdminParticipant(botMember);
+  const botCandidates = [socket?.user?.id, socket?.user?.lid, socket?.user?.phoneNumber].filter(Boolean);
+  return isAdminParticipant(findParticipant(metadata, botCandidates));
 }
 
 function isAuthorized(socket, metadata, sender) {
@@ -151,7 +189,7 @@ function resolveTarget(message, args, metadata) {
 }
 
 function getCommandTail(text, command, message) {
-  let tail = String(text || '').replace(new RegExp(`^${escapeRegExp(BOT_CONFIG.prefix)}${escapeRegExp(command)}\\s*`, 'i'), '').trim();
+  let tail = String(text || '').replace(/^\S+\s*/, '').trim();
   const mentions = getMessageMentions(message);
   if (mentions.length) {
     for (const mention of mentions) tail = tail.replace(new RegExp(`@?${escapeRegExp(bareJid(mention))}`, 'g'), ' ');
@@ -297,49 +335,66 @@ function configSummary(config) {
 
 function commandMenu(prefix) {
   return [
-    '╭━━━〔 *GOUTY BOT V1* 〕━━━╮',
-    '│ Administração e proteção de grupos',
+    '╭━━〔 *GOUTY BOT V1* 〕━━╮',
+    '│ Comandos rápidos de administração',
     '╰━━━━━━━━━━━━━━━━━━━━━━╯',
     '',
-    '*GESTÃO DO GRUPO*',
-    `• ${prefix}banir @membro [motivo]`,
-    `• ${prefix}desbanir @membro | ${prefix}banlist`,
-    `• ${prefix}expulsar @membro`,
-    `• ${prefix}promover / ${prefix}rebaixar @membro`,
-    `• ${prefix}silenciar @membro 10m`,
-    `• ${prefix}dessilenciar @membro`,
-    `• ${prefix}trancar / ${prefix}destrancar`,
-    `• ${prefix}limpar 20`,
-    `• ${prefix}nome <texto> | ${prefix}descricao <texto>`,
-    `• ${prefix}link | ${prefix}revogarlink | ${prefix}marcar`,
-    `• ${prefix}adicionar <telefone>`,
-    `• ${prefix}pedidos | ${prefix}aprovar @membro | ${prefix}recusar @membro`,
-    `• ${prefix}aprovacao on/off | ${prefix}temporarias off/24h/7d/90d`,
-    `• ${prefix}entrada todos/admins`,
+    '*MEMBROS*',
+    `• ${prefix}ban @membro — banir`,
+    `• ${prefix}kick @membro — remover`,
+    `• ${prefix}prom @membro — promover ADM`,
+    `• ${prefix}down @membro — rebaixar ADM`,
+    `• ${prefix}adv @membro [motivo]`,
+    `• ${prefix}mute @membro [10m]`,
+    `• ${prefix}unmute @membro`,
+    `• ${prefix}warns @membro — ver avisos`,
     '',
-    '*MODERAÇÃO*',
-    `• ${prefix}advertir @membro [motivo]`,
-    `• ${prefix}avisos @membro | ${prefix}zeraradv @membro`,
-    `• ${prefix}antilink on/off | ${prefix}anticonvite on/off`,
-    `• ${prefix}antiflood on/off | ${prefix}antirepeticao on/off`,
-    `• ${prefix}antipalavra on/off | ${prefix}antimedia on/off`,
-    `• ${prefix}antimencao on/off`,
-    `• ${prefix}addpalavra <palavra> | ${prefix}delpalavra <palavra>`,
-    `• ${prefix}permitirlink <domínio> | ${prefix}removerlink <domínio>`,
+    '*GRUPO*',
+    `• ${prefix}open / ${prefix}close`,
+    `• ${prefix}link / ${prefix}newlink`,
+    `• ${prefix}name texto / ${prefix}desc texto`,
+    `• ${prefix}rules / ${prefix}setrules texto`,
+    `• ${prefix}tag texto — marcar todos`,
     '',
-    '*ORGANIZAÇÃO*',
-    `• ${prefix}bemvindo on/off | ${prefix}despedida on/off`,
-    `• ${prefix}regras | ${prefix}regras-set <texto>`,
-    `• ${prefix}info | ${prefix}admins | ${prefix}config`,
-    `• ${prefix}ativarbot | ${prefix}desativarbot | ${prefix}statusbot`,
+    '*PROTEÇÃO*',
+    `• ${prefix}antilink on/off`,
+    `• ${prefix}antispam on/off`,
+    `• ${prefix}repeat on/off`,
+    `• ${prefix}words on/off`,
+    `• ${prefix}media on/off`,
+    `• ${prefix}welcome on/off`,
     '',
-    '_Comandos administrativos exigem que quem envia seja admin do grupo. Para ações de moderação, o GOUTY BOT também precisa ser administrador._'
+    `• ${prefix}menu | ${prefix}status | ${prefix}adm — conferir ADM`,
+    `• ${prefix}config | ${prefix}on | ${prefix}off`,
+    '',
+    '_Use menção ou responda à mensagem do membro. Quem envia precisa ser ADM do grupo; para ações que alteram o grupo, o GOUTY BOT também precisa ser ADM._'
   ].join('\n');
 }
 
-async function runCommand(socket, msg, groupId, sender, metadata, config, command, args, fullText) {
+const COMMAND_ALIASES = Object.freeze({
+  b: 'banir', ban: 'banir', kick: 'expulsar', exp: 'expulsar', add: 'adicionar',
+  prom: 'promover', up: 'promover', down: 'rebaixar', demote: 'rebaixar',
+  adv: 'advertir', warn: 'advertir', warns: 'avisos', clearwarns: 'zeraradv',
+  mute: 'silenciar', unmute: 'dessilenciar',
+  open: 'abrir', unlock: 'abrir', close: 'fechar', lock: 'fechar',
+  newlink: 'revogarlink', url: 'link', cfg: 'config',
+  on: 'ativarbot', off: 'desativarbot', peds: 'pedidos', yes: 'aprovar', no: 'recusar',
+  me: 'admcheck', adm: 'admcheck', checkadm: 'admcheck',
+  setrules: 'regras-set', rules: 'regras', name: 'nome', desc: 'descricao',
+  tag: 'marcar', del: 'apagar',
+  antispam: 'antiflood', repeat: 'antirepeticao', words: 'antipalavra',
+  media: 'antimedia', mention: 'antimencao', welcome: 'bemvindo', bye: 'despedida',
+  allowlink: 'permitirlink', dellink: 'removerlink', addword: 'addpalavra', delword: 'delpalavra'
+});
+
+function canonicalCommand(raw) {
+  const command = normalizeText(raw);
+  return COMMAND_ALIASES[command] || command;
+}
+
+async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata, config, command, args, fullText) {
   const prefix = getStore().settings.prefix || BOT_CONFIG.prefix;
-  const authorized = isAuthorized(socket, metadata, sender);
+  const authorized = isAuthorized(socket, metadata, senderIdentity);
   const botAdmin = isBotAdmin(socket, metadata);
   const reply = text => socket.sendMessage(groupId, { text }, { quoted: msg });
   const adminOnly = new Set([
@@ -362,6 +417,12 @@ async function runCommand(socket, msg, groupId, sender, metadata, config, comman
 
   if (['menu', 'ajuda', 'help'].includes(command)) return reply(commandMenu(prefix));
   if (command === 'ping') return reply('🏓 GOUTY BOT V1 online.');
+  if (command === 'admcheck') {
+    const member = findParticipant(metadata, senderIdentity);
+    const senderAdmin = matchesOwner(senderIdentity, metadata) || isAdminParticipant(member);
+    const senderLabel = member ? `@${bareJid(member.id || member.jid || member.lid || sender)}` : 'não identificado';
+    return reply(`🔎 *VERIFICAÇÃO DE ADMINISTRADOR*\nVocê: ${senderAdmin ? '✅ ADMINISTRADOR' : '❌ NÃO reconhecido como ADM'}\nGOUTY BOT: ${botAdmin ? '✅ ADMINISTRADOR' : '❌ NÃO é administrador'}\nParticipante: ${senderLabel}\n\nSe você acabou de receber ADM, envie o comando novamente em alguns segundos.`);
+  }
   if (['status', 'statusbot'].includes(command)) {
     const enabled = Object.entries(config.features || {}).filter(([, value]) => value).length;
     return reply(`╭━━〔 *GOUTY BOT V1* 〕━━╮\n│ Grupo: ${metadata.subject || 'Sem nome'}\n│ Gerenciamento: ${config.active ? 'ATIVO' : 'PAUSADO'}\n│ Bot admin: ${botAdmin ? 'SIM' : 'NÃO'}\n│ Proteções: ${enabled}/9\n│ Membros: ${(metadata.participants || []).length}\n╰━━━━━━━━━━━━━━━━━━━━╯`);
@@ -650,12 +711,36 @@ function sweepCaches(now = Date.now()) {
 export async function handleGroupMessage(socket, msg) {
   sweepCaches();
   const groupId = msg.key?.remoteJid || '';
-  if (!isGroup(groupId) || msg.key?.fromMe) return;
-  const sender = msg.key?.participant || msg.participant || '';
-  if (!sender) return;
+  if (!isGroup(groupId)) return;
+  const prefix = getStore().settings.prefix || BOT_CONFIG.prefix;
+  const text = getMessageText(msg.message).trim();
+  const isCommandMessage = text.startsWith(prefix);
+  // Commands sent by the linked WhatsApp account itself should work too;
+  // ignore only its ordinary messages to prevent moderation loops.
+  if (msg.key?.fromMe && !isCommandMessage) return;
+  const senderCandidates = [
+    msg.key?.participant,
+    msg.key?.participantAlt,
+    msg.key?.participantPn,
+    msg.key?.participantLid,
+    msg.participant,
+    msg.participantAlt,
+    ...(msg.key?.fromMe ? [socket?.user?.id, socket?.user?.lid, socket?.user?.phoneNumber] : [])
+  ].filter(Boolean);
+  if (!senderCandidates.length) return;
   let metadata;
-  try { metadata = await getMetadata(socket, groupId); }
-  catch (error) { logEvent('grupo', `Falha ao consultar metadados: ${error.message}`, 'warning', { groupId }); return; }
+  try {
+    // For commands always refresh roles so recent admin promotions/demotions
+    // are not hidden by the short metadata cache.
+    metadata = await getMetadata(socket, groupId, isCommandMessage);
+  } catch (error) {
+    logEvent('grupo', `Falha ao consultar metadados: ${error.message}`, 'warning', { groupId });
+    return;
+  }
+
+  const senderMember = findParticipant(metadata, senderCandidates);
+  const sender = senderMember?.id || senderMember?.jid || senderMember?.lid || senderCandidates[0];
+  const senderIdentity = [...senderCandidates, senderMember].filter(Boolean);
 
   const config = getGroupConfig(groupId);
   const botAdmin = isBotAdmin(socket, metadata);
@@ -665,15 +750,14 @@ export async function handleGroupMessage(socket, msg) {
     logEvent('segurança', 'Proteções pausadas: o GOUTY BOT deixou de ser administrador do grupo.', 'warning', { groupId });
   }
 
-  const text = getMessageText(msg.message).trim();
-  const prefix = getStore().settings.prefix || BOT_CONFIG.prefix;
-  if (text.startsWith(prefix)) {
+  if (isCommandMessage) {
     const body = text.slice(prefix.length).trim();
     const parts = body.split(/\s+/);
-    const command = String(parts.shift() || '').toLowerCase();
+    const rawCommand = String(parts.shift() || '');
+    const command = canonicalCommand(rawCommand);
     if (!command) return;
     try {
-      await runCommand(socket, msg, groupId, sender, metadata, config, command, parts, text);
+      await runCommand(socket, msg, groupId, sender, senderIdentity, metadata, config, command, parts, text);
       logEvent('comando', `${prefix}${command} usado por ${sender}`, 'info', { groupId, participantId: sender });
     } catch (error) {
       logEvent('comando', `Erro em ${command}: ${error.message}`, 'error', { groupId });
@@ -684,7 +768,7 @@ export async function handleGroupMessage(socket, msg) {
   }
 
   if (!config.active) return;
-  const senderIsAdmin = isAuthorized(socket, metadata, sender);
+  const senderIsAdmin = isAuthorized(socket, metadata, senderIdentity);
   if (senderIsAdmin) return;
   const now = Date.now();
   const messageKey = `${groupId}:${sender}`;

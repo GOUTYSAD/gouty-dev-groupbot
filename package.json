@@ -1,6 +1,6 @@
 {
   "name": "gouty-bot-v1",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": false,
   "description": "GOUTY BOT V1 — plataforma de administração, proteção e moderação profissional de grupos WhatsApp",
   "type": "module",

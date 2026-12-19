@@ -39,20 +39,32 @@ Esse comando arquiva o banco SQLite e/ou a sessão antiga em `data/session-backu
 
 ## Administração de grupos
 
+O bot identifica administradores por JID, LID e número alternativo do participante. Antes de cada comando, atualiza os metadados do grupo para não usar um cargo antigo em cache. O próprio número conectado também pode enviar comandos ADM quando já é administrador do grupo.
+
 O bot deve ser administrador do grupo para ações que dependem de privilégios administrativos do WhatsApp. Os comandos de gestão são restritos aos administradores do grupo. O proprietário configurado em `config/bot.json` também pode administrar, mas não recebe poderes do WhatsApp que sua conta não tenha.
 
-| Área | Comandos |
-|---|---|
-| Participantes | `!adicionar`, `!expulsar`, `!banir`, `!desbanir`, `!banlist` |
-| Cargos | `!promover`, `!rebaixar`, `!admins` |
-| Pedidos de entrada | `!pedidos`, `!aprovar`, `!recusar`, `!aprovacao on/off`, `!entrada todos/admins` |
-| Mensagens e grupo | `!abrir`, `!fechar`, `!nome`, `!descricao`, `!temporarias off/24h/7d/90d` |
-| Convites | `!link`, `!revogarlink` |
-| Moderação individual | `!advertir`, `!avisos`, `!zeraradv`, `!silenciar`, `!dessilenciar`, `!mutes` |
-| Proteções automáticas | `!antilink`, `!anticonvite`, `!antiflood`, `!antirepeticao`, `!antipalavra`, `!antimedia`, `!antimencao` |
-| Organização | `!bemvindo`, `!despedida`, `!regras`, `!regras-set`, `!marcar`, `!limpar`, `!config`, `!statusbot` |
+| O que fazer | Comando curto | Também funciona |
+|---|---|---|
+| Conferir se você é ADM | `!adm` | `!checkadm` |
+| Banir membro | `!ban @membro` | `!banir` |
+| Remover membro | `!kick @membro` | `!expulsar` |
+| Promover a ADM | `!prom @membro` | `!promover` |
+| Rebaixar ADM | `!down @membro` | `!rebaixar` |
+| Advertir | `!adv @membro motivo` | `!advertir` |
+| Silenciar | `!mute @membro 10m` | `!silenciar` |
+| Retirar silêncio | `!unmute @membro` | `!dessilenciar` |
+| Ver advertências | `!warns @membro` | `!avisos` |
+| Abrir / fechar grupo | `!open` / `!close` | `!abrir` / `!fechar` |
+| Ver / renovar link | `!link` / `!newlink` | `!revogarlink` |
+| Ver / definir regras | `!rules` / `!setrules texto` | `!regras` / `!regras-set` |
+| Anti-link | `!antilink on/off` | — |
+| Anti-spam | `!antispam on/off` | `!antiflood` |
+| Anti-repetição | `!repeat on/off` | `!antirepeticao` |
+| Boas-vindas | `!welcome on/off` | `!bemvindo` |
+| Marcar todos | `!tag` | `!marcar` |
+| Adicionar participante | `!add 55DDDNUMERO` | `!adicionar` |
 
-Envie `!menu` no grupo para consultar o menu completo. Use menções ou responda à mensagem do participante nos comandos que exigem um alvo. Para telefones, use DDI + DDD + número.
+Envie `!menu` para ver os comandos. Use menção ou responda à mensagem do participante nos comandos que exigem alvo. O comando `!adm` mostra separadamente se quem enviou e se o GOUTY BOT foram reconhecidos como administradores.
 
 ## Exemplos
 

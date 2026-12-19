@@ -1,5 +1,17 @@
 # Histórico de versões — GOUTY BOT V1
 
+## 1.0.1 — Reconhecimento ADM e comandos rápidos
+
+- Corrigida a identificação de administradores usando JID, LID e JID alternativo/número de telefone.
+- Removida a dependência exclusiva de `key.participant`; agora são considerados os campos alternativos presentes no evento.
+- Metadados do grupo são atualizados antes de executar comandos para evitar cargos antigos em cache.
+- Comandos enviados pelo próprio número conectado podem ser processados; mensagens comuns do próprio bot continuam ignoradas.
+- Criado `!adm` para mostrar se quem enviou e o próprio bot foram reconhecidos como administradores.
+- Adicionados atalhos curtos em português e inglês e menu de comandos simplificado.
+- Mantidos os comandos antigos como aliases compatíveis.
+- Incluídos testes de regressão para ADM por LID/PN, comandos do próprio número e bloqueio de membros comuns.
+
+
 ## 1.0.0 — GOUTY BOT V1
 
 - Substituição da identidade e organização do bot anterior por GOUTY BOT V1.

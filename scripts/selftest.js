@@ -143,6 +143,53 @@ await handleGroupMessage(mockSocket, {
 assert.equal(actionCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[1] === groupAdminGroup && call[3] === 'add'), true, 'admin consegue solicitar inclusão de participante');
 assert.ok(getCachedGroupMetadata(groupAdminGroup), 'metadados recentes ficam disponíveis para o cache da Baileys');
 
+// Regression: some WhatsApp group events identify an admin with an @lid JID
+// and expose the phone-number JID separately in participantAlt.
+const lidAdminGroup = '120363000000000011@g.us';
+const lidAdminId = '123456789012345@lid';
+const lidMetadata = { subject: 'Grupo LID', participants: [
+  { id: botId, admin: 'admin' },
+  { id: lidAdminId, phoneNumber: OWNER, admin: 'admin' },
+  { id: target, phoneNumber: '5511999999999', admin: null }
+] };
+const lidCalls = [];
+const lidSocket = {
+  ...mockSocket,
+  groupMetadata: async () => lidMetadata,
+  groupSettingUpdate: async (...args) => lidCalls.push(['groupSettingUpdate', ...args]),
+  groupParticipantsUpdate: async (...args) => lidCalls.push(['groupParticipantsUpdate', ...args]),
+  sendMessage: async (...args) => lidCalls.push(['sendMessage', ...args])
+};
+await handleGroupMessage(lidSocket, {
+  key: { remoteJid: lidAdminGroup, participant: lidAdminId, participantAlt: `${OWNER}@s.whatsapp.net` },
+  message: { conversation: '!close' }
+});
+assert.ok(lidCalls.some(call => call[0] === 'groupSettingUpdate' && call[1] === lidAdminGroup && call[2] === 'announcement'), 'ADM com identificador LID e alternativo PN é reconhecido');
+await handleGroupMessage(lidSocket, {
+  key: { remoteJid: lidAdminGroup, participant: lidAdminId, participantAlt: `${OWNER}@s.whatsapp.net` },
+  message: { extendedTextMessage: { text: '!prom @5511999999999', contextInfo: { mentionedJid: [target] } } }
+});
+assert.ok(lidCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[1] === lidAdminGroup && call[3] === 'promote'), 'atalho !prom executa promoção quando o remetente é ADM');
+
+// Regression: commands sent from the very WhatsApp account linked to the bot
+// are allowed; ordinary self-sent messages remain ignored.
+const selfCommandGroup = '120363000000000012@g.us';
+const selfCalls = [];
+const selfSocket = {
+  ...mockSocket,
+  groupMetadata: async () => ({ subject: 'Grupo próprio', participants: [
+    { id: botId, admin: true },
+    { id: target, admin: null }
+  ] }),
+  groupSettingUpdate: async (...args) => selfCalls.push(['groupSettingUpdate', ...args]),
+  sendMessage: async (...args) => selfCalls.push(['sendMessage', ...args])
+};
+await handleGroupMessage(selfSocket, {
+  key: { remoteJid: selfCommandGroup, fromMe: true },
+  message: { conversation: '!close' }
+});
+assert.ok(selfCalls.some(call => call[0] === 'groupSettingUpdate' && call[2] === 'announcement'), 'comandos enviados pelo próprio número conectado são processados');
+
 const adminActionGroup = '120363000000000005@g.us';
 await handleGroupMessage(mockSocket, {
   key: { remoteJid: adminActionGroup, participant: `${OWNER}@s.whatsapp.net` },
@@ -202,6 +249,24 @@ await handleGroupMessage(noAdminSocket, {
 });
 assert.equal(getGroupConfig(inactiveWhenNotAdmin).active, false, 'proteções pausam se o bot perder admin');
 
+const denialGroup = '120363000000000013@g.us';
+const denialCalls = [];
+const denialSocket = {
+  ...mockSocket,
+  groupMetadata: async () => ({ participants: [
+    { id: botId, admin: 'admin' },
+    { id: target, admin: null }
+  ] }),
+  groupSettingUpdate: async (...args) => denialCalls.push(['groupSettingUpdate', ...args]),
+  sendMessage: async (...args) => denialCalls.push(['sendMessage', ...args])
+};
+await handleGroupMessage(denialSocket, {
+  key: { remoteJid: denialGroup, participant: target },
+  message: { conversation: '!close' }
+});
+assert.equal(denialCalls.some(call => call[0] === 'groupSettingUpdate'), false, 'membro comum não executa comandos ADM');
+assert.ok(denialCalls.some(call => call[0] === 'sendMessage' && String(call[2]?.text || '').includes('exclusivo dos administradores')), 'membro comum recebe mensagem explicando a falta de permissão');
+
 await store.saveStore();
 fs.rmSync(process.env.GOUTY_DATA_DIR, { recursive: true, force: true });
-console.log('SELFTEST OK: permissões, ban/kick/promote sem duplicação, falha de ban sem falso-registro, convites protegidos, avisos, mutes, anti-spam, pedidos de entrada, aprovação, mensagens temporárias, modo de adição, ações do painel e persistência.');
+console.log('SELFTEST OK: ADM por JID/LID/PN, comandos do próprio número, atalhos curtos, bloqueio de membro comum, ban/kick/promote, permissões do bot, convites, avisos, mutes, anti-spam, pedidos de entrada, aprovação, mensagens temporárias, painel e persistência.');
