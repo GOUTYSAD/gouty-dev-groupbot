@@ -71,17 +71,35 @@ Envie `!menu` no grupo para ver a lista. Os comandos abaixo são em português. 
 
 ## Consultar alertas próximos no GOUTY ALERTA
 
-Quando alguém compartilhar uma localização no grupo, o bot consulta os alertas ativos do GOUTY ALERTA em um raio de 10 km e responde com uma lista ordenada pela distância. A consulta funciona mesmo quando as proteções gerais do grupo estão pausadas.
+Quando alguém compartilhar uma localização no grupo, o bot consulta os alertas públicos ativos do GOUTY ALERTA em um raio fixo de 10 km e responde com uma lista ordenada pela distância.
 
-- Comando `!alertas` mostra a situação da função.
+- `!alertas` mostra a situação da função.
 - `!alertas ligar` ativa a consulta naquele grupo.
 - `!alertas desligar` desativa a consulta naquele grupo.
-- A função vem ligada por padrão em grupos novos e em grupos já cadastrados, mas pode ser desligada por um administrador.
-- Localizações repetidas da mesma pessoa são limitadas para evitar mensagens duplicadas; atualizações de localização ao vivo também passam por controle de frequência.
-- O bot consulta somente alertas ativos e ignora a lista de veículos/usuários próximos que a API também devolve.
-- O token de visitante da API é guardado em `data/gouty-alerta-session.json`, com permissão privada. O token não é publicado no GitHub.
-- A conta visitante tem o compartilhamento de posição explicitamente desligado. A coordenada compartilhada no grupo é enviada ao servidor GOUTY ALERTA apenas para calcular os alertas próximos; o bot não a registra como GPS contínuo.
-- A integração usa a API oficial do próprio projeto GOUTY ALERTA em `https://app.gouty.com.br/alerta/api.php`. O link com `r=Q7F5NW` é de instalação/indicação, não é a credencial da API.
+- A função vem ligada por padrão e pode ser configurada separadamente em cada grupo.
+- O bot usa a rota exclusiva `api.php?p=bot.alertas`, protegida por uma chave privada de leitura.
+- A rota consulta diretamente o banco SQLite do GOUTY ALERTA; não cria usuário visitante e não usa a rota de sincronização do aplicativo.
+- A rota devolve somente alertas públicos ativos, distância, tipo, endereço, horário e confirmações. Não devolve SOS privado, telefone, autor, conta ou localização de outros usuários.
+- A localização compartilhada no WhatsApp é usada apenas para calcular a consulta. O bot não a salva como GPS contínuo.
+
+### Ativar a integração uma única vez
+
+1. No servidor do GOUTY ALERTA, gere uma chave com `openssl rand -hex 32`.
+2. No arquivo privado `config.php`, que fica ao lado de `api.php`, adicione:
+
+```php
+'BOT_ALERTA_TOKEN' => 'COLE_A_CHAVE_GERADA_AQUI',
+```
+
+3. No Termux, abra `~/gouty-dev/.env` e adicione a mesma chave:
+
+```env
+GOUTY_ALERTA_API_TOKEN=COLE_A_MESMA_CHAVE_AQUI
+```
+
+4. Reinicie o bot com `npm run iniciar`.
+
+A chave deve ter 64 caracteres hexadecimais. Não a coloque no GitHub, no código público ou em mensagens de grupo. Se for exposta, gere outra e substitua nos dois locais.
 
 Exemplo de resposta:
 
@@ -94,7 +112,7 @@ Exemplo de resposta:
    ✅ 2 confirmações
 ```
 
-Se não houver alertas ativos, o bot informa isso. Se a API estiver indisponível, ele avisa que não conseguiu consultar — não apresenta uma lista vazia como se a consulta tivesse sido concluída.
+Se não houver alertas ativos, o bot informa isso. Se a integração não estiver configurada ou o servidor estiver indisponível, o bot informa o motivo — não apresenta uma lista vazia como se a consulta tivesse sido concluída.
 
 ## Ligar e desligar proteções
 

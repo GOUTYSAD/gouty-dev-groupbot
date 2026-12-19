@@ -1,3 +1,12 @@
+# GOUTY BOT V1 — Histórico de versões
+
+## 1.0.4 — Integração protegida com GOUTY ALERTA
+- Adicionada rota exclusiva somente leitura `bot.alertas` no GOUTY ALERTA.
+- Substituída a integração visitante da versão 1.0.3 por autenticação própria com chave privada de leitura.
+- Consulta fixa de alertas públicos em 10 km, sem retornar SOS, telefones, autores ou usuários próximos.
+- Bot passou a usar chave privada compartilhada por HTTPS, sem criar conta visitante nem usar sincronização geral.
+- Adicionados testes simulados para autenticação, validação de coordenadas, raio e formatação da resposta.
+
 # Histórico de versões — GOUTY BOT V1
 
 ## 1.0.3 — Integração com GOUTY ALERTA

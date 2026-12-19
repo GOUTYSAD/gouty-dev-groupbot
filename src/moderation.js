@@ -489,7 +489,7 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
   const requiresBotAdmin = new Set([
     'ban', 'banir', 'desbanir', 'unban', 'kick', 'expulsar', 'promover', 'rebaixar', 'abrir', 'fechar', 'trancar',
     'destrancar', 'limpar', 'link', 'revogarlink', 'nome', 'descricao', 'apagar', 'del', 'ativarbot', 'mute', 'silenciar',
-    'adicionar', 'pedidos', 'aprovar', 'aceitar', 'recusar', 'rejeitar', 'aprovacao', 'temporarias', 'entrada', 'getInvite', 'alertas'
+    'adicionar', 'pedidos', 'aprovar', 'aceitar', 'recusar', 'rejeitar', 'aprovacao', 'temporarias', 'entrada', 'getInvite'
   ]);
   if (requiresBotAdmin.has(command) && !botAdmin) return reply('⚠️ Promova o GOUTY BOT a administrador para executar esta ação.');
 

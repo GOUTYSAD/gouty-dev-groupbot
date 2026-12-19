@@ -1,0 +1,29 @@
+GOUTY BOT V1.0.4 — PROJETO INDEPENDENTE
+
+Esta pasta é o código completo do bot, pronto para ser publicado no GitHub ou instalado separadamente.
+Ela é byte a byte equivalente à pasta 01-PAINEL-PLESK/bot-template/.
+
+REQUISITOS:
+- Node.js 22.13 ou superior (recomendado Node 22 LTS ou superior compatível)
+- NPM
+- Git para instalação/atualização via GitHub
+- Internet ativa
+
+TERMUX:
+O instalador do painel fornece o comando público personalizado após a publicação no GitHub. Ele instala Git, Node.js e NPM, baixa o repositório e instala as dependências.
+
+COMANDOS LOCAIS:
+  npm run diagnostico   Verifica ambiente, sessão e chave da API sem mostrar segredos
+  npm run verificar     Confere sintaxe dos arquivos
+  npm run testar        Executa testes internos
+  npm run parear        Pareia WhatsApp por código numérico
+  npm run iniciar       Inicia WhatsApp e mostra QR se necessário
+  npm run parear-novo   Faz backup e inicia novo pareamento
+  npm run atualizar     Atualiza pelo GitHub com backup
+  npm run link -- --panel URL --code CODIGO   Vincula este terminal ao painel
+
+IMPORTANTE:
+- O pareamento WhatsApp e a vinculação do terminal ao painel são processos diferentes.
+- O bot precisa continuar rodando no Termux para receber comandos do painel.
+- Não compartilhe .env, data/, config/agent.json, banco SQLite ou arquivos de sessão.
+- A chave GOUTY_ALERTA_API_TOKEN deve ser privada e igual a BOT_ALERTA_TOKEN no GOUTY ALERTA.

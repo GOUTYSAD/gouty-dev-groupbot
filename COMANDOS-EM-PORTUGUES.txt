@@ -1,4 +1,4 @@
-GOUTY BOT V1.0.2 — GUIA RÁPIDO
+GOUTY BOT V1.0.4 — GUIA RÁPIDO
 
 MENU: !menu
 ADM: !adm

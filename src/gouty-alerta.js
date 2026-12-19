@@ -1,12 +1,7 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { DATA_DIR } from './store.js';
-
 export const GOUTY_ALERTA_API = String(process.env.GOUTY_ALERTA_API_URL || 'https://app.gouty.com.br/alerta/api.php').trim();
 export const GOUTY_ALERTA_INSTALL_URL = 'https://app.gouty.com.br/alerta/instalar.html?r=Q7F5NW';
 export const DEFAULT_RADIUS_KM = 10;
-const SESSION_FILE = 'gouty-alerta-session.json';
-const TOKEN_RE = /^[0-9a-f]{48}$/;
+const TOKEN_RE = /^[a-f0-9]{64}$/i;
 const ALERT_LABELS = Object.freeze({
   blitz: ['🚔', 'Blitz'],
   policia: ['🚓', 'Polícia'],
@@ -23,8 +18,7 @@ const ALERT_LABELS = Object.freeze({
   interdicao: ['🚫', 'Via interditada'],
   oleo: ['🛢️', 'Óleo na pista'],
   chuva: ['🌧️', 'Chuva forte'],
-  animal: ['🐄', 'Animal na pista'],
-  sos: ['🆘', 'Pedido de socorro']
+  animal: ['🐄', 'Animal na pista']
 });
 
 export function distanceMeters(lat1, lng1, lat2, lng2) {
@@ -38,7 +32,8 @@ export function distanceMeters(lat1, lng1, lat2, lng2) {
 
 function validCoordinates(lat, lng) {
   return Number.isFinite(lat) && Number.isFinite(lng)
-    && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+    && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
+    && !(lat === 0 && lng === 0);
 }
 
 function safeJson(text) {
@@ -46,44 +41,28 @@ function safeJson(text) {
 }
 
 function makeHttpError(status, payload) {
-  const error = new Error(String(payload?.error || payload?.message || `GOUTY ALERTA respondeu HTTP ${status}.`));
+  const messages = {
+    bot_not_configured: 'O GOUTY ALERTA ainda não recebeu a chave privada do GOUTY BOT. Configure a mesma chave no config.php do ALERTA e no .env do Termux.',
+    bot_unauthorized: 'A chave do GOUTY BOT não confere com a chave configurada no GOUTY ALERTA.',
+    bad_position: 'A localização enviada não é válida.',
+    rate_limited: 'Muitas consultas ao GOUTY ALERTA. Aguarde um pouco.'
+  };
+  const code = String(payload?.code || 'api_error');
+  const error = new Error(messages[code] || String(payload?.error || payload?.message || `GOUTY ALERTA respondeu HTTP ${status}.`));
   error.status = status;
-  error.code = String(payload?.code || 'api_error');
+  error.code = code;
   return error;
 }
 
 export class GoutyAlertaClient {
-  constructor({ apiBase = GOUTY_ALERTA_API, dataDir = DATA_DIR, fetchImpl = globalThis.fetch, timeoutMs = 9_000, minIntervalMs = 1_250 } = {}) {
+  constructor({ apiBase = GOUTY_ALERTA_API, apiToken = process.env.GOUTY_ALERTA_API_TOKEN || '', fetchImpl = globalThis.fetch, timeoutMs = 9_000, minIntervalMs = 1_250 } = {}) {
     this.apiBase = String(apiBase).replace(/\/+$/, '');
-    this.dataDir = dataDir;
-    this.sessionPath = path.join(dataDir, SESSION_FILE);
+    this.apiToken = String(apiToken || '').trim();
     this.fetchImpl = fetchImpl;
     this.timeoutMs = timeoutMs;
     this.minIntervalMs = Math.max(0, minIntervalMs);
     this.lastRequestAt = 0;
     this.requestChain = Promise.resolve();
-  }
-
-  readSession() {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(this.sessionPath, 'utf8'));
-      if (parsed && TOKEN_RE.test(String(parsed.token || ''))) return parsed;
-    } catch {}
-    return null;
-  }
-
-  saveSession(session) {
-    fs.mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
-    try { fs.chmodSync(this.dataDir, 0o700); } catch {}
-    const temp = `${this.sessionPath}.${process.pid}.tmp`;
-    fs.writeFileSync(temp, `${JSON.stringify(session, null, 2)}\n`, { mode: 0o600 });
-    try { fs.chmodSync(temp, 0o600); } catch {}
-    fs.renameSync(temp, this.sessionPath);
-    try { fs.chmodSync(this.sessionPath, 0o600); } catch {}
-  }
-
-  clearSession() {
-    try { fs.unlinkSync(this.sessionPath); } catch {}
   }
 
   async waitTurn() {
@@ -97,22 +76,24 @@ export class GoutyAlertaClient {
     await current;
   }
 
-  async request(route, body, token = '') {
+  async request(body) {
+    if (!TOKEN_RE.test(this.apiToken)) {
+      throw new Error('Configure GOUTY_ALERTA_API_TOKEN no arquivo .env do GOUTY BOT e a mesma chave em config.php no GOUTY ALERTA.');
+    }
     if (typeof this.fetchImpl !== 'function') throw new Error('Este Node.js não disponibilizou o recurso de internet (fetch). Atualize o Node.js.');
     await this.waitTurn();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      const headers = {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        'X-GA-App': '1',
-        'User-Agent': 'GOUTY-BOT-V1/1.0.3'
-      };
-      if (token) headers['X-GA-Token'] = token;
-      const response = await this.fetchImpl(`${this.apiBase}?p=${encodeURIComponent(route)}`, {
+      const response = await this.fetchImpl(`${this.apiBase}?p=bot.alertas`, {
         method: 'POST',
-        headers,
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'X-GA-App': '1',
+          'X-GA-BOT-TOKEN': this.apiToken,
+          'User-Agent': 'GOUTY-BOT-V1/1.0.4'
+        },
         body: JSON.stringify(body),
         signal: controller.signal,
         cache: 'no-store'
@@ -130,65 +111,33 @@ export class GoutyAlertaClient {
     }
   }
 
-  async createGuestSession() {
-    // A API do GOUTY ALERTA cria um visitante e devolve um token de sessão.
-    // O código de indicação do link de instalação não é uma credencial da API.
-    const session = await this.request('join', { nick: 'GOUTY BOT', veh: 'moto' });
-    if (!TOKEN_RE.test(String(session.token || ''))) throw new Error('O GOUTY ALERTA não devolveu uma sessão válida.');
-    const saved = { token: session.token, id: String(session.id || ''), createdAt: Date.now() };
-    this.saveSession(saved);
-    // Visitantes começam com compartilhamento habilitado por padrão no GOUTY ALERTA.
-    // Desligamos isso explicitamente: o bot consulta alertas, não publica posição.
-    try {
-      await this.request('me', { nick: 'GOUTY BOT', veh: 'moto', share: false, r: DEFAULT_RADIUS_KM }, saved.token);
-    } catch (error) {
-      this.clearSession();
-      throw new Error(`A sessão foi criada, mas não consegui desativar o compartilhamento de localização no GOUTY ALERTA: ${error.message}`);
-    }
-    return saved;
-  }
-
-  async getSession() {
-    return this.readSession() || this.createGuestSession();
-  }
-
   async query(lat, lng, radiusKm = DEFAULT_RADIUS_KM) {
     const latitude = Number(lat);
     const longitude = Number(lng);
     const radius = Number(radiusKm);
     if (!validCoordinates(latitude, longitude)) throw new Error('A localização recebida não contém coordenadas válidas.');
-    if (![5, 10, 20, 50].includes(radius)) throw new Error('O raio da consulta não é válido.');
+    if (radius !== DEFAULT_RADIUS_KM) throw new Error('O GOUTY BOT consulta alertas em um raio fixo de 10 km.');
 
-    let session = await this.getSession();
-    const body = {
-      lat: latitude,
-      lng: longitude,
-      r: radius,
-      gps: false,
-      share: false,
-      alert: false,
-      veh: 'moto',
-      h: ''
-    };
-    let response;
-    try {
-      response = await this.request('sync', body, session.token);
-    } catch (error) {
-      if (error.status !== 401) throw error;
-      this.clearSession();
-      session = await this.createGuestSession();
-      response = await this.request('sync', body, session.token);
-    }
-
+    const response = await this.request({ lat: latitude, lng: longitude });
     const now = Date.now();
     const alerts = (Array.isArray(response.alerts) ? response.alerts : [])
       .filter(alert => alert && validCoordinates(Number(alert.lat), Number(alert.lng)))
-      .map(alert => ({ ...alert, distanceMeters: distanceMeters(latitude, longitude, Number(alert.lat), Number(alert.lng)) }))
-      .filter(alert => alert.distanceMeters <= radius * 1000 && (!Number(alert.ex) || Number(alert.ex) > now))
+      .map(alert => ({
+        id: String(alert.id || ''),
+        t: String(alert.t || ''),
+        lat: Number(alert.lat),
+        lng: Number(alert.lng),
+        ad: String(alert.ad || '').slice(0, 160),
+        ts: Number(alert.ts || 0),
+        ex: Number(alert.ex || 0),
+        ok: Number(alert.ok || 0),
+        distanceMeters: Number.isFinite(Number(alert.distanceMeters))
+          ? Number(alert.distanceMeters)
+          : distanceMeters(latitude, longitude, Number(alert.lat), Number(alert.lng))
+      }))
+      .filter(alert => alert.distanceMeters <= radius * 1000 && (!alert.ex || alert.ex > now))
       .sort((a, b) => a.distanceMeters - b.distanceMeters);
 
-    // O endpoint também devolve veículos próximos. Esse dado é deliberadamente
-    // ignorado: o bot só usa alertas públicos e nunca retransmite a localização de usuários.
     return { alerts, count: alerts.length, radiusKm: radius, source: 'GOUTY ALERTA' };
   }
 }
@@ -213,7 +162,7 @@ function formatAge(timestamp) {
 export function formatNearbyAlerts(result, radiusKm = DEFAULT_RADIUS_KM) {
   const alerts = Array.isArray(result?.alerts) ? result.alerts : [];
   if (!alerts.length) {
-    return `📍 *GOUTY ALERTA — RAIO DE ${radiusKm} KM*\n\n✅ Nenhum alerta ativo foi encontrado perto desta localização.\n\n🔎 Consulta realizada no GOUTY ALERTA.`;
+    return `📍 *GOUTY ALERTA — RAIO DE ${radiusKm} KM*\n\n✅ Nenhum alerta público ativo foi encontrado perto desta localização.\n\n🔎 Consulta realizada no GOUTY ALERTA.`;
   }
 
   const lines = [
@@ -226,13 +175,11 @@ export function formatNearbyAlerts(result, radiusKm = DEFAULT_RADIUS_KM) {
     const [emoji, label] = ALERT_LABELS[String(alert.t || '').toLowerCase()] || ['⚠️', 'Alerta'];
     const distance = Number.isFinite(Number(alert.distanceMeters)) ? Number(alert.distanceMeters) : 0;
     const address = String(alert.ad || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 120);
-    const info = String(alert.inf || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 120);
     const age = formatAge(alert.ts);
     lines.push(`${index + 1}. ${emoji} *${label}* — ${formatDistance(distance)}`);
     if (address) lines.push(`   📌 ${address}`);
     if (age) lines.push(`   🕒 ${age}`);
     if (Number(alert.ok) > 0) lines.push(`   ✅ ${Number(alert.ok)} confirmação(ões)`);
-    if (info) lines.push(`   ℹ️ ${info}`);
     lines.push('');
   });
   if (alerts.length > shown.length) lines.push(`… e mais ${alerts.length - shown.length} alerta(s) na região.`, '');

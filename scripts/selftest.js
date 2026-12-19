@@ -39,69 +39,38 @@ assert.equal(config.features.goutyAlerts, true, 'consulta de alertas por localiz
 updateGroupConfig(groupId, { active: true, features: { antiLink: true, antiFlood: true } });
 assert.equal(getGroupConfig(groupId).features.antiLink, true);
 
-// Integração com a API real do GOUTY ALERTA, validada com respostas simuladas.
+// Integração protegida e somente leitura com a rota exclusiva do GOUTY ALERTA.
 const alertaCalls = [];
-const alertaDataDir = path.join(process.env.GOUTY_DATA_DIR, 'gouty-alerta-client-test');
+const apiKey = 'a'.repeat(64);
 const mockAlertaFetch = async (url, options) => {
   const route = new URL(url).searchParams.get('p');
   const body = JSON.parse(options.body || '{}');
   alertaCalls.push({ route, headers: options.headers, body });
-  const payload = route === 'join'
-    ? { token: 'a'.repeat(48), id: 'visitante-teste' }
-    : route === 'me'
-      ? { ok: true }
-      : { n: 1, alerts: [{ id: 'alerta-1', t: 'blitz', lat: -1.455, lng: -48.49, ts: Date.now(), ex: Date.now() + 60_000, ok: 2, ad: 'Avenida de teste', by: 'Nome privado', inf: 'Fiscalização na via', tel: '5591999999999' }], near: [{ id: 'veiculo-privado', lat: -1.455, lng: -48.49 }] };
+  const payload = { ok: true, radiusKm: 10, count: 1, alerts: [
+    { id: 'alerta-1', t: 'blitz', lat: -1.455, lng: -48.49, ts: Date.now(), ex: Date.now() + 60_000, ok: 2, ad: 'Avenida de teste', distanceMeters: 20 }
+  ] };
   return { ok: true, status: 200, text: async () => JSON.stringify(payload) };
 };
-const alertaClientTest = new GoutyAlertaClient({ apiBase: 'https://alerta-teste.invalid/api.php', dataDir: alertaDataDir, fetchImpl: mockAlertaFetch, minIntervalMs: 0 });
+const alertaClientTest = new GoutyAlertaClient({ apiBase: 'https://alerta-teste.invalid/api.php', apiToken: apiKey, fetchImpl: mockAlertaFetch, minIntervalMs: 0 });
 const alertaResult = await alertaClientTest.query(-1.455, -48.49, 10);
-const alertaResultAgain = await alertaClientTest.query(-1.455, -48.49, 10);
-assert.equal(alertaResultAgain.count, 1, 'reutiliza a sessão local nas consultas seguintes');
-assert.equal(alertaCalls.filter(call => call.route === 'join').length, 1, 'não cria uma conta visitante a cada localização');
-assert.equal(alertaCalls[0].route, 'join', 'cria uma sessão visitante apenas na primeira consulta');
-assert.equal(alertaCalls[1].route, 'me', 'desativa o compartilhamento da conta visitante');
-assert.equal(alertaCalls[1].body.share, false, 'conta visitante não compartilha localização');
-assert.equal(alertaCalls[2].route, 'sync', 'consulta a rota oficial de sincronização');
-assert.equal(alertaCalls[2].body.r, 10, 'consulta exatamente 10 km');
-assert.equal(alertaCalls[2].body.gps, false, 'não grava a localização como GPS contínuo');
-assert.equal(alertaCalls[2].body.share, false, 'não compartilha a posição com outros usuários');
-assert.equal(alertaCalls[2].headers['X-GA-App'], '1', 'identifica a chamada como aplicativo');
-assert.equal(alertaResult.count, 1, 'devolve apenas alertas ativos no raio');
-assert.equal(alertaResult.alerts[0].distanceMeters < 10, true);
-const alertaText = formatNearbyAlerts(alertaResult, 10);
-assert.ok(alertaText.includes('Blitz') && alertaText.includes('Avenida de teste'), 'formata alerta e endereço em português');
-assert.ok(!alertaText.includes('Nome privado') && !alertaText.includes('5591999999999') && !alertaText.includes('veiculo-privado'), 'não divulga apelidos, telefones ou usuários próximos');
-assert.ok(formatNearbyAlerts({ alerts: [] }).includes('Nenhum alerta ativo'), 'informa quando não há alertas próximos');
-const savedSessionMode = fs.statSync(path.join(alertaDataDir, 'gouty-alerta-session.json')).mode & 0o777;
-assert.equal(savedSessionMode, 0o600, 'token visitante fica protegido com permissão 600');
-
-let refreshJoinCount = 0;
-let refreshSyncCount = 0;
-const refreshClient = new GoutyAlertaClient({
-  apiBase: 'https://alerta-teste.invalid/api.php',
-  dataDir: path.join(process.env.GOUTY_DATA_DIR, 'gouty-alerta-refresh-test'),
-  minIntervalMs: 0,
-  fetchImpl: async (url, options) => {
-    const route = new URL(url).searchParams.get('p');
-    if (route === 'join') {
-      refreshJoinCount += 1;
-      return { ok: true, status: 200, text: async () => JSON.stringify({ token: String(refreshJoinCount).repeat(48).slice(0, 48), id: `guest-${refreshJoinCount}` }) };
-    }
-    if (route === 'me') return { ok: true, status: 200, text: async () => '{"ok":true}' };
-    if (route === 'sync') {
-      refreshSyncCount += 1;
-      if (refreshSyncCount === 1) return { ok: false, status: 401, text: async () => '{"error":"Sessao invalida","code":"unauthorized"}' };
-      return { ok: true, status: 200, text: async () => '{"n":0,"alerts":[]}' };
-    }
-    throw new Error(`Rota inesperada: ${route}`);
-  }
+assert.equal(alertaCalls.length, 1, 'faz uma chamada direta à rota exclusiva');
+assert.equal(alertaCalls[0].route, 'bot.alertas', 'usa a rota somente leitura do GOUTY ALERTA');
+assert.equal(alertaCalls[0].headers['X-GA-BOT-TOKEN'], apiKey, 'envia a chave privada pelo cabeçalho HTTPS');
+assert.deepEqual(alertaCalls[0].body, { lat: -1.455, lng: -48.49 }, 'envia somente a coordenada compartilhada');
+assert.equal(alertaResult.count, 1, 'devolve somente alertas no raio');
+assert.equal(alertaResult.alerts[0].distanceMeters, 20);
+assert.equal(alertaResult.alerts[0].ad, 'Avenida de teste');
+assert.ok(formatNearbyAlerts(alertaResult, 10).includes('Blitz') && formatNearbyAlerts(alertaResult, 10).includes('Avenida de teste'));
+assert.ok(formatNearbyAlerts({ alerts: [] }).includes('Nenhum alerta público ativo'));
+const missingTokenClient = new GoutyAlertaClient({ apiBase: 'https://alerta-teste.invalid/api.php', apiToken: '', fetchImpl: mockAlertaFetch, minIntervalMs: 0 });
+await assert.rejects(missingTokenClient.query(-1.455, -48.49, 10), /GOUTY_ALERTA_API_TOKEN/);
+const badKeyClient = new GoutyAlertaClient({
+  apiBase: 'https://alerta-teste.invalid/api.php', apiToken: apiKey, minIntervalMs: 0,
+  fetchImpl: async () => ({ ok: false, status: 401, text: async () => JSON.stringify({ code: 'bot_unauthorized', error: 'Chave inválida' }) })
 });
-const refreshedResult = await refreshClient.query(-1.455, -48.49, 10);
-assert.equal(refreshJoinCount, 2, 'renova a sessão visitante quando a API informa que expirou');
-assert.equal(refreshedResult.count, 0, 'consulta volta a funcionar depois da renovação da sessão');
-assert.deepEqual(extractSharedLocation({ locationMessage: { degreesLatitude: -1.455, degreesLongitude: -48.49 } }), { lat: -1.455, lng: -48.49, live: false });
-assert.deepEqual(extractSharedLocation({ liveLocationMessage: { degreesLatitude: -1.456, degreesLongitude: -48.491 } }), { lat: -1.456, lng: -48.491, live: true });
-assert.equal(extractSharedLocation({ locationMessage: { degreesLatitude: 999, degreesLongitude: 999 } }), null, 'rejeita coordenadas fora do intervalo');
+await assert.rejects(badKeyClient.query(-1.455, -48.49, 10), /não confere com a chave/i);
+await assert.rejects(alertaClientTest.query(999, 999, 10), /coordenadas válidas/);
+await assert.rejects(alertaClientTest.query(-1.455, -48.49, 5), /raio fixo de 10 km/);
 
 const member = '5511999999999@s.whatsapp.net';
 assert.equal(addStrike(groupId, member, 'teste'), 1);
@@ -175,6 +144,21 @@ await handleGroupMessage(mockSocket, {
   message: { conversation: '!desativarbot' }
 });
 assert.equal(getGroupConfig(activationGroup).active, false);
+
+// A configuração da consulta de alertas não exige que o próprio bot seja ADM.
+const alertaConfigGroup = '120363000000000020@g.us';
+const nonAdminBotSocket = {
+  ...mockSocket,
+  groupMetadata: async () => ({ subject: 'Grupo de alertas', participants: [
+    { id: botId, phoneNumber: '5591888888888', admin: null },
+    { id: `${OWNER}@s.whatsapp.net`, phoneNumber: OWNER, admin: 'admin' }
+  ] })
+};
+await handleGroupMessage(nonAdminBotSocket, {
+  key: { remoteJid: alertaConfigGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { conversation: '!alertas desligar' }
+});
+assert.equal(getGroupConfig(alertaConfigGroup).features.goutyAlerts, false, 'ADM consegue configurar alertas mesmo antes de promover o bot');
 
 // Comandos principais em português simples e opções ligar/desligar.
 const portugueseGroup = '120363000000000014@g.us';

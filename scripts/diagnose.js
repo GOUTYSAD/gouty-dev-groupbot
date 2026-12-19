@@ -25,6 +25,20 @@ const gitVersion = commandVersion('git');
 add('Git', Boolean(gitVersion), gitVersion || 'Git não encontrado. No Termux: pkg install -y git.', 'warn');
 add('Diretório do projeto', fs.existsSync(path.join(ROOT, 'package.json')), ROOT);
 
+// Lê apenas a presença da chave local do GOUTY ALERTA; nunca mostra o segredo.
+let alertaToken = String(process.env.GOUTY_ALERTA_API_TOKEN || '').trim();
+if (!alertaToken) {
+  try {
+    const envText = fs.readFileSync(path.join(ROOT, '.env'), 'utf8');
+    const match = envText.match(/^\s*GOUTY_ALERTA_API_TOKEN\s*=\s*[\"']?([^\r\n\"']+)/m);
+    alertaToken = String(match?.[1] || '').trim();
+  } catch {}
+}
+const alertaTokenOk = /^[a-f0-9]{64}$/i.test(alertaToken);
+add('Integração GOUTY ALERTA', alertaTokenOk, alertaTokenOk
+  ? 'chave local encontrada (o segredo não será exibido)'
+  : 'chave ainda não configurada. Copie a mesma chave para o .env do bot e para BOT_ALERTA_TOKEN no config.php do GOUTY ALERTA.', 'warn');
+
 for (const dependency of ['@whiskeysockets/baileys', 'qrcode-terminal', 'pino', 'dotenv']) {
   try {
     import.meta.resolve(dependency);
