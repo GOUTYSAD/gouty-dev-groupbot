@@ -20,7 +20,7 @@ if [[ "$IS_TERMUX" -eq 1 ]]; then
     pkg install -y npm
   fi
 else
-  command -v node >/dev/null 2>&1 || { echo 'Node.js 20+ não encontrado.' >&2; exit 1; }
+  command -v node >/dev/null 2>&1 || { echo 'Node.js 22.13+ não encontrado.' >&2; exit 1; }
   command -v npm >/dev/null 2>&1 || { echo 'NPM não encontrado.' >&2; exit 1; }
   command -v git >/dev/null 2>&1 || { echo 'Git não encontrado.' >&2; exit 1; }
 fi
@@ -29,8 +29,8 @@ hash -r
 command -v node >/dev/null 2>&1 || { echo '[GOUTY] Instalação do Node.js falhou.' >&2; exit 1; }
 command -v npm >/dev/null 2>&1 || { echo '[GOUTY] Instalação do NPM falhou. No Termux: pkg install -y npm' >&2; exit 1; }
 command -v git >/dev/null 2>&1 || { echo '[GOUTY] Git não encontrado.' >&2; exit 1; }
-NODE_MAJOR="$(node -p "Number(process.versions.node.split('.')[0])")"
-[[ "$NODE_MAJOR" -ge 20 ]] || { echo "[GOUTY] Node.js 20+ obrigatório; encontrado $(node -v)." >&2; exit 1; }
+NODE_OK="$(node -e "const [a,b]=process.versions.node.split('.').map(Number); process.exit(a>=24 || (a===23 && b>=4) || (a===22 && b>=13) ? 0 : 1)" && echo yes || echo no)"
+[[ "$NODE_OK" == yes ]] || { echo "[GOUTY] Node.js 22.13+ obrigatório para o SQLite nativo; encontrado $(node -v). Atualize o pacote nodejs-lts." >&2; exit 1; }
 
 mkdir -p data
 chmod 700 data 2>/dev/null || true

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'data');
 const AUTH = path.join(DATA, 'auth_info_baileys');
+const AUTH_DB = path.join(DATA, 'gouty-whatsapp-auth.sqlite');
 const checks = [];
 const add = (name, ok, detail, severity = 'error') => checks.push({ name, ok, detail, severity });
 const commandVersion = name => {
@@ -15,8 +16,9 @@ const commandVersion = name => {
 };
 
 const nodeVersion = process.versions.node;
-const nodeMajor = Number(nodeVersion.split('.')[0]);
-add('Node.js', nodeMajor >= 20, nodeMajor >= 20 ? `v${nodeVersion}` : `Encontrado v${nodeVersion}; instale Node.js 20 ou superior.`);
+const [nodeMajor, nodeMinor] = nodeVersion.split('.').map(Number);
+const nodeOk = nodeMajor >= 24 || (nodeMajor === 23 && nodeMinor >= 4) || (nodeMajor === 22 && nodeMinor >= 13);
+add('Node.js', nodeOk, nodeOk ? `v${nodeVersion} (SQLite nativo disponível)` : `Encontrado v${nodeVersion}; instale Node.js 22.13 ou superior.`);
 const npmVersion = commandVersion('npm');
 add('NPM', Boolean(npmVersion), npmVersion || 'NPM não encontrado. No Termux: pkg install -y npm.');
 const gitVersion = commandVersion('git');
@@ -50,7 +52,9 @@ try {
     const credsPath = path.join(AUTH, 'creds.json');
     if (fs.existsSync(credsPath)) registered = Boolean(JSON.parse(fs.readFileSync(credsPath, 'utf8')).registered);
   }
-  add('Sessão WhatsApp', sessionFiles > 0, sessionFiles > 0 ? `${sessionFiles} arquivo(s); credencial ${registered ? 'registrada' : 'ainda não registrada'}` : 'Nenhuma sessão encontrada. Um QR/código deve ser solicitado no primeiro início.', 'warn');
+  const sqliteExists = fs.existsSync(AUTH_DB);
+  const hasSession = sessionFiles > 0 || sqliteExists;
+  add('Sessão WhatsApp', hasSession, hasSession ? `${sqliteExists ? 'Banco SQLite encontrado' : `${sessionFiles} arquivo(s) de sessão legado`}${registered ? '; credencial registrada' : ''}` : 'Nenhuma sessão encontrada. O primeiro início deve gerar QR ou código numérico.', 'warn');
 } catch (error) {
   add('Sessão WhatsApp', false, `Arquivos de sessão não puderam ser lidos: ${error.message}`);
 }
@@ -66,10 +70,10 @@ try {
 }
 
 console.log('\n===============================================');
-console.log('       GOUTY DEV — DIAGNÓSTICO LOCAL');
+console.log('       GOUTY BOT V1 — DIAGNÓSTICO LOCAL');
 console.log('===============================================');
 console.log(`Sistema: ${os.platform()} ${os.arch()}`);
-console.log(`Node: ${nodeVersion} | Projeto: 1.4.0`);
+console.log(`Node: ${nodeVersion} | Projeto: GOUTY BOT V1`);
 for (const check of checks) {
   const mark = check.ok ? 'OK' : (check.severity === 'warn' ? 'AVISO' : 'FALHA');
   console.log(`[${mark}] ${check.name}: ${check.detail}`);

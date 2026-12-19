@@ -1,9 +1,9 @@
 {
     "schemaVersion": 1,
-    "product": "GOUTY DEV",
-    "ownerName": "GOUTY DEV",
+    "product": "GOUTY BOT V1",
+    "ownerName": "GOUTY BOT",
     "ownerNumber": "",
-    "botName": "GOUTY DEV",
+    "botName": "GOUTY BOT V1",
     "prefix": "!",
     "defaultFeatures": {
         "antiLink": false,
@@ -12,6 +12,7 @@
         "antiRepeat": false,
         "antiWords": false,
         "antiMedia": false,
+        "antiMention": false,
         "welcome": false,
         "goodbye": false
     },
@@ -19,5 +20,6 @@
     "defaultMaxMessages": 6,
     "defaultFloodWindowSeconds": 8,
     "defaultMaxStrikes": 3,
-    "defaultStrikeAction": "warn"
+    "defaultStrikeAction": "kick",
+    "defaultMaxMentions": 8
 }

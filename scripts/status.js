@@ -7,6 +7,7 @@ const dataDir = path.resolve(process.env.GOUTY_DATA_DIR || path.join(ROOT, 'data
 const pidFile = path.join(dataDir, 'bot.pid');
 const dbFile = path.join(dataDir, 'gouty.json');
 const authDir = path.join(dataDir, 'auth_info_baileys');
+const authDb = path.join(dataDir, 'gouty-whatsapp-auth.sqlite');
 
 let running = false;
 let pid = null;
@@ -21,8 +22,8 @@ let groups = {};
 try { groups = JSON.parse(fs.readFileSync(dbFile, 'utf8')).groups || {}; } catch {}
 const active = Object.values(groups).filter(group => group.active).length;
 const total = Object.keys(groups).length;
-const sessionExists = fs.existsSync(authDir) && fs.readdirSync(authDir).length > 0;
-console.log('GOUTY DEV — STATUS LOCAL');
+const sessionExists = fs.existsSync(authDb) || (fs.existsSync(authDir) && fs.readdirSync(authDir).length > 0);
+console.log('GOUTY BOT V1 — STATUS LOCAL');
 console.log(`Processo: ${running ? `ATIVO (PID ${pid})` : 'não identificado como ativo'}`);
 console.log(`Sessão WhatsApp local: ${sessionExists ? 'encontrada' : 'não encontrada'}`);
 console.log(`Grupos registrados: ${total}`);

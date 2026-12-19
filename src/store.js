@@ -8,52 +8,65 @@ export const DATA_DIR = path.resolve(process.env.GOUTY_DATA_DIR || path.join(ROO
 export const DB_FILE = path.join(DATA_DIR, 'gouty.json');
 export const BOT_CONFIG_FILE = path.join(ROOT, 'config', 'bot.json');
 
+const BASE_FEATURES = {
+  antiLink: false,
+  antiInvite: false,
+  antiFlood: false,
+  antiRepeat: false,
+  antiWords: false,
+  antiMedia: false,
+  antiMention: false,
+  welcome: false,
+  goodbye: false
+};
+
 const FALLBACK_CONFIG = {
   schemaVersion: 1,
-  product: 'GOUTY DEV',
-  ownerName: 'GOUTY DEV',
+  product: 'GOUTY BOT V1',
+  ownerName: 'GOUTY BOT',
   ownerNumber: '',
-  botName: 'GOUTY DEV',
+  botName: 'GOUTY BOT V1',
   prefix: '!',
-  defaultFeatures: {
-    antiLink: false, antiInvite: false, antiFlood: false, antiRepeat: false,
-    antiWords: false, antiMedia: false, welcome: false, goodbye: false
-  },
+  defaultFeatures: BASE_FEATURES,
   defaultRules: 'Respeite os participantes e os administradores. Não envie spam, links não autorizados ou conteúdo ofensivo.',
   defaultMaxMessages: 6,
   defaultFloodWindowSeconds: 8,
+  defaultMaxMentions: 8,
   defaultMaxStrikes: 3,
-  defaultStrikeAction: 'warn'
+  defaultStrikeAction: 'kick'
 };
 
 function loadBotConfig() {
   try {
     const parsed = JSON.parse(fs.readFileSync(BOT_CONFIG_FILE, 'utf8'));
-    const features = { ...FALLBACK_CONFIG.defaultFeatures, ...(parsed.defaultFeatures || {}) };
+    const features = { ...BASE_FEATURES, ...(parsed.defaultFeatures || {}) };
     for (const [key, value] of Object.entries(features)) {
       if (typeof value !== 'boolean') throw new Error(`defaultFeatures.${key} precisa ser booleano.`);
     }
     const ownerNumber = String(parsed.ownerNumber ?? FALLBACK_CONFIG.ownerNumber).replace(/\D/g, '');
-    if (ownerNumber !== '' && (ownerNumber.length < 10 || ownerNumber.length > 15)) throw new Error('Número do proprietário inválido em config/bot.json.');
+    if (ownerNumber && (ownerNumber.length < 10 || ownerNumber.length > 15)) throw new Error('Número do proprietário inválido em config/bot.json.');
     const prefix = String(parsed.prefix || '!');
     if (prefix.length < 1 || prefix.length > 3 || /\s/.test(prefix)) throw new Error('Prefixo inválido em config/bot.json.');
+    const strikeAction = ['warn', 'kick', 'ban'].includes(parsed.defaultStrikeAction) ? parsed.defaultStrikeAction : FALLBACK_CONFIG.defaultStrikeAction;
     return {
       ...FALLBACK_CONFIG,
       ...parsed,
-      ownerName: String(parsed.ownerName || 'GOUTY DEV').slice(0, 50),
+      product: 'GOUTY BOT V1',
+      ownerName: String(parsed.ownerName || 'GOUTY BOT').slice(0, 50),
       ownerNumber,
-      botName: String(parsed.botName || 'GOUTY DEV').slice(0, 50),
+      botName: String(parsed.botName || 'GOUTY BOT V1').slice(0, 50),
       prefix,
       defaultFeatures: features,
       defaultRules: String(parsed.defaultRules || FALLBACK_CONFIG.defaultRules).slice(0, 3000),
       defaultMaxMessages: Math.min(100, Math.max(2, Number(parsed.defaultMaxMessages || 6))),
       defaultFloodWindowSeconds: Math.min(120, Math.max(3, Number(parsed.defaultFloodWindowSeconds || 8))),
+      defaultMaxMentions: Math.min(30, Math.max(2, Number(parsed.defaultMaxMentions || 8))),
       defaultMaxStrikes: Math.min(20, Math.max(1, Number(parsed.defaultMaxStrikes || 3))),
-      defaultStrikeAction: parsed.defaultStrikeAction === 'kick' ? 'kick' : 'warn'
+      defaultStrikeAction: strikeAction
     };
   } catch (error) {
-    if (error.code !== 'ENOENT') console.error(`Aviso: não foi possível ler config/bot.json: ${error.message}. Usando valores padrão.`);
-    return { ...FALLBACK_CONFIG, defaultFeatures: { ...FALLBACK_CONFIG.defaultFeatures } };
+    if (error.code !== 'ENOENT') console.error(`[GOUTY BOT] Configuração inválida: ${error.message}. Usando padrões seguros.`);
+    return { ...FALLBACK_CONFIG, defaultFeatures: { ...BASE_FEATURES } };
   }
 }
 
@@ -64,20 +77,21 @@ const defaultGroup = () => ({
   botIsAdmin: false,
   features: { ...BOT_CONFIG.defaultFeatures },
   rules: BOT_CONFIG.defaultRules,
-  welcomeText: 'Seja bem-vindo(a), @membro! Leia as regras do grupo.',
+  welcomeText: 'Bem-vindo(a), @membro! Leia as regras do grupo.',
   goodbyeText: 'Até mais, @membro!',
   blockedWords: [],
   allowedDomains: [],
   allowedLinks: [],
   maxMessages: BOT_CONFIG.defaultMaxMessages,
   floodWindowSeconds: BOT_CONFIG.defaultFloodWindowSeconds,
+  maxMentions: BOT_CONFIG.defaultMaxMentions,
   maxStrikes: BOT_CONFIG.defaultMaxStrikes,
   strikeAction: BOT_CONFIG.defaultStrikeAction,
   updatedAt: Date.now()
 });
 
 const defaults = () => ({
-  version: 2,
+  version: 3,
   settings: {
     ownerName: BOT_CONFIG.ownerName,
     ownerNumber: BOT_CONFIG.ownerNumber,
@@ -86,6 +100,8 @@ const defaults = () => ({
   },
   groups: {},
   strikes: {},
+  bans: {},
+  mutes: {},
   logs: []
 });
 
@@ -105,22 +121,24 @@ export function initStore() {
       const loaded = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
       state = { ...base, ...loaded };
       state.settings = { ...base.settings, ...(loaded.settings || {}) };
-      // The panel-published configuration is the source of truth for global identity.
+      // Runtime identity always comes from the local config, never from imported data.
       state.settings.ownerName = BOT_CONFIG.ownerName;
       state.settings.ownerNumber = BOT_CONFIG.ownerNumber;
       state.settings.botName = BOT_CONFIG.botName;
       state.settings.prefix = BOT_CONFIG.prefix;
       state.groups ||= {};
       state.strikes ||= {};
+      state.bans ||= {};
+      state.mutes ||= {};
       state.logs ||= [];
-      state.version = 2;
+      state.version = 3;
       persistSync();
     } catch (error) {
       const backup = `${DB_FILE}.invalid-${Date.now()}`;
       fs.renameSync(DB_FILE, backup);
       state = base;
       persistSync();
-      console.error(`Banco JSON inválido. Backup criado em ${backup}: ${error.message}`);
+      console.error(`[GOUTY BOT] Banco inválido. Backup criado em ${backup}: ${error.message}`);
     }
   } else {
     state = base;
@@ -155,7 +173,10 @@ export function getGroupConfig(groupId) {
   db.groups[groupId] = {
     ...base,
     ...db.groups[groupId],
-    features: { ...base.features, ...(db.groups[groupId].features || {}) }
+    features: { ...base.features, ...(db.groups[groupId].features || {}) },
+    blockedWords: Array.isArray(db.groups[groupId].blockedWords) ? db.groups[groupId].blockedWords : [],
+    allowedDomains: Array.isArray(db.groups[groupId].allowedDomains) ? db.groups[groupId].allowedDomains : [],
+    allowedLinks: Array.isArray(db.groups[groupId].allowedLinks) ? db.groups[groupId].allowedLinks : []
   };
   return db.groups[groupId];
 }
@@ -169,7 +190,7 @@ export function updateGroupConfig(groupId, patch) {
     updatedAt: Date.now()
   };
   getStore().groups[groupId] = next;
-  saveStore().catch(error => console.error(`Falha ao salvar configuração do grupo: ${error.message}`));
+  saveStore().catch(error => console.error(`[GOUTY BOT] Falha ao salvar grupo: ${error.message}`));
   return next;
 }
 
@@ -177,16 +198,16 @@ export function logEvent(category, message, level = 'info', meta = {}) {
   const db = getStore();
   db.logs.unshift({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, at: Date.now(), category, message: String(message).slice(0, 500), level, ...meta });
   if (db.logs.length > 1000) db.logs.length = 1000;
-  saveStore().catch(error => console.error(`Falha ao gravar log: ${error.message}`));
+  saveStore().catch(error => console.error(`[GOUTY BOT] Falha ao gravar log: ${error.message}`));
 }
 
-export function addStrike(groupId, participantId, reason, actor = 'GOUTY DEV') {
+export function addStrike(groupId, participantId, reason, actor = 'GOUTY BOT') {
   const db = getStore();
   db.strikes[groupId] ||= {};
   db.strikes[groupId][participantId] ||= [];
   const item = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, at: Date.now(), reason: String(reason).slice(0, 250), actor };
   db.strikes[groupId][participantId].push(item);
-  saveStore().catch(error => console.error(`Falha ao gravar advertência: ${error.message}`));
+  saveStore().catch(error => console.error(`[GOUTY BOT] Falha ao gravar advertência: ${error.message}`));
   return db.strikes[groupId][participantId].length;
 }
 
@@ -196,10 +217,80 @@ export function getStrikes(groupId, participantId) {
 
 export function clearStrikes(groupId, participantId) {
   if (getStore().strikes[groupId]) delete getStore().strikes[groupId][participantId];
-  saveStore().catch(error => console.error(`Falha ao limpar advertências: ${error.message}`));
+  saveStore().catch(error => console.error(`[GOUTY BOT] Falha ao limpar advertências: ${error.message}`));
 }
 
 export function resetStrikes(groupId) {
   getStore().strikes[groupId] = {};
-  saveStore().catch(error => console.error(`Falha ao zerar advertências: ${error.message}`));
+  saveStore().catch(error => console.error(`[GOUTY BOT] Falha ao zerar advertências: ${error.message}`));
+}
+
+export function addBan(groupId, participantId, reason = 'Quebra das regras', actor = 'GOUTY BOT') {
+  const db = getStore();
+  db.bans[groupId] ||= {};
+  db.bans[groupId][participantId] = { at: Date.now(), reason: String(reason).slice(0, 250), actor };
+  saveStore().catch(error => console.error(`[GOUTY BOT] Falha ao salvar banimento: ${error.message}`));
+  return db.bans[groupId][participantId];
+}
+
+export function removeBan(groupId, participantId) {
+  const entries = getStore().bans[groupId];
+  if (!entries) return false;
+  const removed = Object.keys(entries).filter(key => key === participantId || key.split('@')[0] === String(participantId).split('@')[0]);
+  for (const key of removed) delete entries[key];
+  if (!Object.keys(entries).length) delete getStore().bans[groupId];
+  if (removed.length) saveStore().catch(error => console.error(`[GOUTY BOT] Falha ao salvar unban: ${error.message}`));
+  return removed.length > 0;
+}
+
+export function getBans(groupId) {
+  return getStore().bans[groupId] || {};
+}
+
+export function isBanned(groupId, participantId) {
+  const entries = getBans(groupId);
+  const bare = String(participantId || '').split('@')[0].split(':')[0];
+  return Object.keys(entries).some(key => key === participantId || key.split('@')[0].split(':')[0] === bare);
+}
+
+export function setMute(groupId, participantId, durationMs, reason = 'Silenciado pela administração', actor = 'GOUTY BOT') {
+  const db = getStore();
+  db.mutes[groupId] ||= {};
+  const until = Date.now() + Math.max(1000, Number(durationMs) || 60_000);
+  db.mutes[groupId][participantId] = { until, reason: String(reason).slice(0, 250), actor };
+  saveStore().catch(error => console.error(`[GOUTY BOT] Falha ao salvar silêncio: ${error.message}`));
+  return db.mutes[groupId][participantId];
+}
+
+export function removeMute(groupId, participantId) {
+  const entries = getStore().mutes[groupId];
+  if (!entries) return false;
+  const keys = Object.keys(entries).filter(key => key === participantId || key.split('@')[0].split(':')[0] === String(participantId).split('@')[0].split(':')[0]);
+  for (const key of keys) delete entries[key];
+  if (!Object.keys(entries).length) delete getStore().mutes[groupId];
+  if (keys.length) saveStore().catch(error => console.error(`[GOUTY BOT] Falha ao remover silêncio: ${error.message}`));
+  return keys.length > 0;
+}
+
+export function getMute(groupId, participantId) {
+  const entries = getStore().mutes[groupId] || {};
+  const bare = String(participantId || '').split('@')[0].split(':')[0];
+  const key = Object.keys(entries).find(item => item === participantId || item.split('@')[0].split(':')[0] === bare);
+  if (!key) return null;
+  const mute = entries[key];
+  if (Number(mute?.until) <= Date.now()) {
+    delete entries[key];
+    if (!Object.keys(entries).length) delete getStore().mutes[groupId];
+    saveStore().catch(() => {});
+    return null;
+  }
+  return mute;
+}
+
+export function getMutes(groupId) {
+  const entries = getStore().mutes[groupId] || {};
+  const now = Date.now();
+  for (const [jid, mute] of Object.entries(entries)) if (Number(mute?.until) <= now) delete entries[jid];
+  if (!Object.keys(entries).length) delete getStore().mutes[groupId];
+  return entries;
 }

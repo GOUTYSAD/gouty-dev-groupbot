@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import pino from 'pino';
 import qrcodeTerminal from 'qrcode-terminal';
-import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys';
+import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState, useSqliteAuthState, migrateAuthState } from '@whiskeysockets/baileys';
 import { DATA_DIR, getStore, logEvent } from './store.js';
-import { handleGroupMessage, handleGroupParticipantsUpdate } from './moderation.js';
+import { handleGroupMessage, handleGroupParticipantsUpdate, handleGroupJoinRequest, getCachedGroupMetadata } from './moderation.js';
 import { classifyDisconnect, reconnectDelay, normalizePhone, isValidPhone } from './connection-policy.js';
 
 const AUTH_DIR = path.join(DATA_DIR, 'auth_info_baileys');
+const AUTH_DB = path.join(DATA_DIR, 'gouty-whatsapp-auth.sqlite');
 const SESSION_BACKUP_DIR = path.join(DATA_DIR, 'session-backups');
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -16,14 +17,52 @@ function formatDisconnectError(error, statusCode, decision) {
   return statusCode ? `${decision.message} (HTTP ${statusCode}: ${message})` : `${decision.message} (${message})`;
 }
 
-async function archiveAuthState(reason = 'manual') {
-  if (!fs.existsSync(AUTH_DIR)) return '';
+function archiveAuthState(reason = 'manual') {
+  const sources = [AUTH_DIR, AUTH_DB, `${AUTH_DB}-wal`, `${AUTH_DB}-shm`].filter(item => fs.existsSync(item));
+  if (!sources.length) return '';
   fs.mkdirSync(SESSION_BACKUP_DIR, { recursive: true, mode: 0o700 });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const destination = path.join(SESSION_BACKUP_DIR, `auth-${reason}-${stamp}`);
-  fs.renameSync(AUTH_DIR, destination);
+  fs.mkdirSync(destination, { recursive: true, mode: 0o700 });
+  for (const source of sources) {
+    const target = path.join(destination, path.basename(source));
+    fs.renameSync(source, target);
+  }
   try { fs.chmodSync(SESSION_BACKUP_DIR, 0o700); } catch {}
   return destination;
+}
+
+async function openAuthState() {
+  // Baileys 7.2.4 provides transactional SQLite auth storage that works on
+  // Termux with Node's built-in node:sqlite. Migrate legacy file sessions
+  // before opening the new store; never delete the source until verification.
+  if (fs.existsSync(AUTH_DIR)) {
+    let legacyFiles = [];
+    try { legacyFiles = fs.readdirSync(AUTH_DIR); } catch {}
+    const sqliteAlreadyExists = fs.existsSync(AUTH_DB);
+    if (legacyFiles.length && sqliteAlreadyExists) {
+      console.log('[GOUTY BOT V1] Banco SQLite existente encontrado. A sessão antiga em arquivos será preservada sem mesclar dados de dispositivos diferentes.');
+    }
+    if (legacyFiles.length && !sqliteAlreadyExists) {
+      console.log('[GOUTY BOT V1] Sessão antiga encontrada. Migrando para SQLite sem apagar os arquivos originais...');
+      const legacy = await useMultiFileAuthState(AUTH_DIR);
+      const destination = await useSqliteAuthState({ dbPath: AUTH_DB, driver: 'node:sqlite' });
+      try {
+        const migration = await migrateAuthState({ from: legacy.state, to: destination.state, verify: true, skipExisting: true });
+        await destination.saveCreds();
+        if (!migration.verified) throw new Error(`A verificação da migração não foi concluída. ${migration.warnings.slice(0, 3).join('; ')}`);
+        destination.close();
+        const backup = path.join(SESSION_BACKUP_DIR, `legacy-auth-migrated-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+        fs.mkdirSync(SESSION_BACKUP_DIR, { recursive: true, mode: 0o700 });
+        fs.renameSync(AUTH_DIR, backup);
+        console.log(`[GOUTY BOT V1] Sessão migrada e verificada. Arquivos antigos preservados em: ${backup}`);
+      } catch (error) {
+        try { destination.close(); } catch {}
+        throw new Error(`Não foi possível migrar a sessão antiga para SQLite. Os arquivos originais foram preservados. Detalhe: ${error.message}`);
+      }
+    }
+  }
+  return useSqliteAuthState({ dbPath: AUTH_DB, driver: 'node:sqlite' });
 }
 
 class WhatsAppManager {
@@ -38,6 +77,7 @@ class WhatsAppManager {
     this.retryTimer = null;
     this.stoppedByUser = false;
     this.lastQr = '';
+    this.closeAuthStore = null;
   }
 
   snapshot() {
@@ -63,17 +103,29 @@ class WhatsAppManager {
   }
 
   async #startSocket(phone) {
-    fs.mkdirSync(AUTH_DIR, { recursive: true, mode: 0o700 });
-    try { fs.chmodSync(AUTH_DIR, 0o700); } catch {}
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+    try { fs.chmodSync(DATA_DIR, 0o700); } catch {}
+    await this.#closeAuthStore();
     this.status = {
       ...this.status, state: 'connecting', connected: false, qr: '', pairingCode: '',
       lastError: '', reconnecting: false, disconnectCode: null
     };
 
-    const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+    const authStore = await openAuthState();
+    const { state, saveCreds, close } = authStore;
+    let saveCredsPending = Promise.resolve();
+    let authStoreClosed = false;
+    const closeThisAuthStore = async () => {
+      if (authStoreClosed) return;
+      authStoreClosed = true;
+      try { await saveCredsPending; } catch {}
+      try { close(); } catch (error) { console.error(`[GOUTY BOT V1] Falha ao fechar o banco da sessão: ${error.message}`); }
+      if (this.closeAuthStore === closeThisAuthStore) this.closeAuthStore = null;
+    };
+    this.closeAuthStore = closeThisAuthStore;
     if (phone && state.creds?.registered) {
-      console.log('[GOUTY DEV] Uma sessão já está salva. Vou tentar recuperar essa sessão em vez de criar outro vínculo.');
-      console.log('[GOUTY DEV] Se ela estiver inválida, use: npm run pair:fresh');
+      console.log('[GOUTY BOT V1] Uma sessão já está salva. Vou tentar recuperar essa sessão em vez de criar outro vínculo.');
+      console.log('[GOUTY BOT V1] Se ela estiver inválida, use: npm run pair:fresh');
     }
 
     const needsPairingCode = Boolean(phone && !state.creds?.registered);
@@ -91,6 +143,7 @@ class WhatsAppManager {
       browser: Browsers.ubuntu('Chrome'),
       markOnlineOnConnect: false,
       syncFullHistory: false,
+      cachedGroupMetadata: async jid => getCachedGroupMetadata(jid),
       // Do not force shouldSyncHistoryMessage() to false. Baileys needs some
       // initial sync metadata (including LID mappings) for a stable session.
       retryRequestDelayMs: 500,
@@ -100,13 +153,12 @@ class WhatsAppManager {
     });
     this.socket = socket;
 
-    socket.ev.on('creds.update', async update => {
-      try { await saveCreds(update); }
-      catch (error) {
+    socket.ev.on('creds.update', () => {
+      saveCredsPending = saveCredsPending.then(() => saveCreds()).catch(error => {
         this.status.lastError = `Falha ao salvar a sessão do WhatsApp: ${error.message}`;
-        console.error(`[GOUTY DEV] ${this.status.lastError}`);
+        console.error(`[GOUTY BOT V1] ${this.status.lastError}`);
         logEvent('conexão', this.status.lastError, 'error');
-      }
+      });
     });
 
     socket.ev.on('connection.update', update => {
@@ -115,9 +167,8 @@ class WhatsAppManager {
       if (connection === 'connecting') {
         if (!this.status.qr && !this.status.pairingCode) this.status.state = 'connecting';
         this.status.connected = false;
-        resolveChallenge({ kind: 'connecting' });
         if (this.status.state === 'connecting') {
-          console.log('[GOUTY DEV] Conectando aos servidores do WhatsApp...');
+          console.log('[GOUTY BOT V1] Conectando aos servidores do WhatsApp...');
         }
       }
 
@@ -128,16 +179,16 @@ class WhatsAppManager {
         if (!phone) {
           this.lastQr = qr;
           process.stdout.write('\n================================================\n');
-          process.stdout.write('             GOUTY DEV — QR WHATSAPP            \n');
+          process.stdout.write('             GOUTY BOT V1 — QR WHATSAPP            \n');
           process.stdout.write('================================================\n');
           process.stdout.write('No WhatsApp: Aparelhos conectados > Conectar aparelho.\n\n');
           try {
             qrcodeTerminal.generate(qr, { small: true });
-            process.stdout.write('\n[GOUTY DEV] Leia o QR acima. Mantenha este terminal aberto.\n');
-            process.stdout.write('[GOUTY DEV] Se estiver usando o mesmo celular, use npm run pair.\n\n');
+            process.stdout.write('\n[GOUTY BOT V1] Leia o QR acima. Mantenha este terminal aberto.\n');
+            process.stdout.write('[GOUTY BOT V1] Se estiver usando o mesmo celular, use npm run pair.\n\n');
           } catch (error) {
             this.status.lastError = `Não foi possível desenhar o QR no terminal: ${error.message}`;
-            console.error(`[GOUTY DEV] ${this.status.lastError}`);
+            console.error(`[GOUTY BOT V1] ${this.status.lastError}`);
           }
         }
       }
@@ -153,7 +204,7 @@ class WhatsAppManager {
         };
         this.lastQr = '';
         logEvent('conexão', `WhatsApp conectado: ${this.status.phone}`, 'info');
-        console.log(`[GOUTY DEV] WhatsApp conectado com sucesso${this.status.phone ? `: ${this.status.phone}` : ''}.`);
+        console.log(`[GOUTY BOT V1] WhatsApp conectado com sucesso${this.status.phone ? `: ${this.status.phone}` : ''}.`);
         resolveChallenge({ kind: 'open' });
       }
 
@@ -172,29 +223,34 @@ class WhatsAppManager {
         this.socket = null;
         rejectChallenge(new Error(this.status.lastError || 'A conexão foi encerrada antes do pareamento.'));
         logEvent('conexão', `WhatsApp desconectado: ${this.status.lastError || 'pausado pelo painel'}`, decision.retry ? 'warning' : 'error');
-        console.error(`[GOUTY DEV] ${this.status.lastError || 'Conexão pausada.'}`);
+        console.error(`[GOUTY BOT V1] ${this.status.lastError || 'Conexão pausada.'}`);
 
-        if (decision.kind === 'logged_out') {
-          try {
-            const backup = archiveAuthState('logged-out');
-            if (backup) console.log(`[GOUTY DEV] Sessão encerrada arquivada em: ${backup}`);
-          } catch (error) {
-            console.error(`[GOUTY DEV] Não foi possível arquivar a sessão: ${error.message}`);
+        void (async () => {
+          // Close the SQLite handle before moving the database/WAL to backup.
+          await closeThisAuthStore();
+          if (decision.kind === 'logged_out') {
+            try {
+              const backup = await archiveAuthState('logged-out');
+              if (backup) console.log(`[GOUTY BOT V1] Sessão encerrada arquivada em: ${backup}`);
+            } catch (error) {
+              console.error(`[GOUTY BOT V1] Não foi possível arquivar a sessão: ${error.message}`);
+            }
           }
-        }
-
-        if (decision.retry && !this.stoppedByUser) {
-          const delay = decision.delayMs ?? reconnectDelay(this.status.retryAttempt, decision.kind);
-          this.status.retryAttempt += 1;
-          this.#scheduleReconnect(delay);
-        } else if (!this.stoppedByUser) {
-          console.error('[GOUTY DEV] A reconexão automática foi interrompida para evitar tentativas inúteis. Corrija a sessão ou confira se há outra instância ativa.');
-        }
+          if (decision.retry && !this.stoppedByUser) {
+            const delay = decision.delayMs ?? reconnectDelay(this.status.retryAttempt, decision.kind);
+            this.status.retryAttempt += 1;
+            this.#scheduleReconnect(delay);
+          } else if (!this.stoppedByUser) {
+            console.error('[GOUTY BOT V1] A reconexão automática foi interrompida para evitar tentativas inúteis. Corrija a sessão ou confira se há outra instância ativa.');
+          }
+        })();
       }
     });
 
     socket.ev.on('messages.upsert', async ({ messages, type }) => {
-      if (!['notify', 'append'].includes(type)) return;
+      // Only 'notify' represents new messages. 'append' may contain history and
+      // must never replay old admin commands or moderation actions.
+      if (type !== 'notify') return;
       for (const message of messages || []) {
         const remoteJid = message.key?.remoteJid || '';
         if (!remoteJid.endsWith('@g.us') || message.key?.fromMe) continue;
@@ -208,10 +264,15 @@ class WhatsAppManager {
       catch (error) { logEvent('bot', `Erro em evento de participante: ${error.message}`, 'error', { groupId: event?.id || '' }); }
     });
 
+    socket.ev.on('group.join-request', async event => {
+      try { await handleGroupJoinRequest(socket, event); }
+      catch (error) { logEvent('bot', `Erro em solicitação de entrada: ${error.message}`, 'error', { groupId: event?.id || '' }); }
+    });
+
     if (needsPairingCode) {
       const normalized = normalizePhone(phone);
       if (!isValidPhone(normalized)) throw new Error('Telefone inválido. Use DDI + DDD + número, somente dígitos. Exemplo: 5511999999999.');
-      const timeout = setTimeout(() => rejectChallenge(new Error('O WhatsApp não enviou o desafio inicial em 45 segundos. Confira internet, data/hora do Android e tente novamente.')), 45_000);
+      const timeout = setTimeout(() => rejectChallenge(new Error('O WhatsApp não disponibilizou o desafio de vinculação em 60 segundos. Verifique internet, data/hora do Android e tente novamente.')), 60_000);
       try {
         await challengeReady;
         if (this.socket !== socket) throw new Error('A conexão foi substituída antes de solicitar o código.');
@@ -232,7 +293,7 @@ class WhatsAppManager {
     if (this.retryTimer || this.stoppedByUser) return;
     this.status.reconnecting = true;
     const delay = Math.max(500, Math.min(60_000, Number(delayMs) || 5000));
-    console.log(`[GOUTY DEV] Nova tentativa de conexão em ${Math.ceil(delay / 1000)}s...`);
+    console.log(`[GOUTY BOT V1] Nova tentativa de conexão em ${Math.ceil(delay / 1000)}s...`);
     this.retryTimer = setTimeout(async () => {
       this.retryTimer = null;
       try { await this.start(); }
@@ -246,6 +307,13 @@ class WhatsAppManager {
     // the WebSocket closes, before the next reconnect attempt runs.
   }
 
+  async #closeAuthStore() {
+    const close = this.closeAuthStore;
+    if (!close) return;
+    this.closeAuthStore = null;
+    try { await close(); } catch (error) { console.error(`[GOUTY BOT V1] Falha ao fechar o banco da sessão: ${error.message}`); }
+  }
+
   async disconnect() {
     this.stoppedByUser = true;
     if (this.retryTimer) clearTimeout(this.retryTimer);
@@ -254,6 +322,8 @@ class WhatsAppManager {
     this.socket = null;
     this.status = { ...this.status, state: 'offline', connected: false, qr: '', pairingCode: '', reconnecting: false, lastError: '' };
     try { current?.end(new Error('Desconexão solicitada pelo painel')); } catch {}
+    await wait(250);
+    await this.#closeAuthStore();
     logEvent('conexão', 'Conexão pausada pelo painel. A sessão foi preservada para reconectar no próximo início do serviço.', 'warning');
     return this.snapshot();
   }
@@ -265,6 +335,8 @@ class WhatsAppManager {
     const current = this.socket;
     this.socket = null;
     try { current?.end(new Error('Sessão arquivada para novo pareamento')); } catch {}
+    await wait(250);
+    await this.#closeAuthStore();
     let backup = '';
     try { backup = archiveAuthState('manual'); }
     catch (error) { throw new Error(`Não foi possível preservar a sessão anterior: ${error.message}`); }
@@ -333,7 +405,7 @@ class WhatsAppManager {
     this.status.state = 'pairing';
     this.status.lastError = '';
     console.log('\n================================================');
-    console.log('       GOUTY DEV — CÓDIGO DE VINCULAÇÃO');
+    console.log('       GOUTY BOT V1 — CÓDIGO DE VINCULAÇÃO');
     console.log('================================================');
     console.log(`\n  ${displayCode}\n`);
     console.log('No WhatsApp: Aparelhos conectados > Conectar aparelho > Conectar com número de telefone.');

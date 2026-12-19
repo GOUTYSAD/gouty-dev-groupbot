@@ -31,7 +31,7 @@ function acquirePidLock() {
       let currentPid = 0;
       try { currentPid = Number(fs.readFileSync(pidFile, 'utf8').trim()); } catch {}
       if (processIsAlive(currentPid)) {
-        throw new Error(`O GOUTY DEV já está aberto (PID ${currentPid}). Não inicie outro processo usando a mesma sessão.`);
+        throw new Error(`O GOUTY BOT já está aberto (PID ${currentPid}). Não inicie outro processo usando a mesma sessão.`);
       }
       try { fs.unlinkSync(pidFile); } catch {}
     }
@@ -73,7 +73,7 @@ if (wantsPairing) {
 }
 
 console.log('\n================================================');
-console.log('             GOUTY DEV — GROUP BOT');
+console.log('             GOUTY BOT V1 — ADMINISTRAÇÃO DE GRUPOS');
 console.log('================================================');
 console.log(`Proprietário: ${BOT_CONFIG.ownerName}${BOT_CONFIG.ownerNumber ? ` (${BOT_CONFIG.ownerNumber})` : ' (telefone não configurado)'}`);
 console.log(`Prefixo: ${BOT_CONFIG.prefix}`);
@@ -84,11 +84,11 @@ console.log('================================================\n');
 const shutdown = async (signal, exitCode = 0) => {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log(`\n[GOUTY DEV] Recebido ${signal}. Encerrando com segurança...`);
+  console.log(`\n[GOUTY BOT] Recebido ${signal}. Encerrando com segurança...`);
   clearInterval(keepAliveTimer);
   try { stopPanelAgent(); } catch {}
   try { await Promise.race([whatsapp.disconnect(), new Promise(resolve => setTimeout(resolve, 5000))]); } catch {}
-  try { await saveStore(); } catch (error) { console.error(`[GOUTY DEV] Falha ao salvar dados: ${error.message}`); }
+  try { await saveStore(); } catch (error) { console.error(`[GOUTY BOT] Falha ao salvar dados: ${error.message}`); }
   try { pairingServer?.close(); } catch {}
   releasePidLock();
   process.exitCode = exitCode;
@@ -97,12 +97,12 @@ const shutdown = async (signal, exitCode = 0) => {
 process.once('SIGINT', () => { void shutdown('SIGINT', 0); });
 process.once('SIGTERM', () => { void shutdown('SIGTERM', 0); });
 process.once('uncaughtException', error => {
-  console.error('[GOUTY DEV] Erro fatal não tratado:', error?.stack || error);
+  console.error('[GOUTY BOT] Erro fatal não tratado:', error?.stack || error);
   logEvent('sistema', `Erro fatal: ${error?.message || error}`, 'error');
   void shutdown('ERRO FATAL', 1);
 });
 process.on('unhandledRejection', error => {
-  console.error('[GOUTY DEV] Promise rejeitada:', error?.stack || error);
+  console.error('[GOUTY BOT] Promise rejeitada:', error?.stack || error);
   logEvent('sistema', `Promise rejeitada: ${error?.message || error}`, 'error');
 });
 
@@ -111,13 +111,13 @@ try {
   if (wantsWebPairing) {
     const { startPairingServer } = await import('./pairing-server.js');
     pairingServer = await startPairingServer();
-    console.log('[GOUTY DEV] Abra no navegador deste celular: http://127.0.0.1:3333');
+    console.log('[GOUTY BOT] Abra no navegador deste celular: http://127.0.0.1:3333');
   }
   await whatsapp.start({ phone });
-  logEvent('sistema', 'Processo GOUTY DEV iniciado. Aguardando conexão WhatsApp.', 'info');
-  console.log('[GOUTY DEV] Processo ativo. Para encerrar, use CTRL+C.');
+  logEvent('sistema', 'Processo GOUTY BOT V1 iniciado. Aguardando conexão WhatsApp.', 'info');
+  console.log('[GOUTY BOT] Processo ativo. Para encerrar, use CTRL+C.');
 } catch (error) {
-  console.error(`[GOUTY DEV] Não foi possível iniciar: ${error.message}`);
+  console.error(`[GOUTY BOT] Não foi possível iniciar: ${error.message}`);
   logEvent('conexão', `Falha ao iniciar: ${error.message}`, 'error');
   await shutdown('FALHA NA INICIALIZAÇÃO', 1);
 }

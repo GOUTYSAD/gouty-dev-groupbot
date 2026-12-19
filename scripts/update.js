@@ -16,8 +16,9 @@ function capture(command, args) {
 }
 
 async function main() {
-  console.log('=== GOUTY DEV — ATUALIZADOR ===');
-  if (Number(process.versions.node.split('.')[0]) < 20) throw new Error(`Node.js ${process.versions.node} não é suportado. Instale Node.js 20 ou superior.`);
+  console.log('=== GOUTY BOT V1 — ATUALIZADOR ===');
+  const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
+  if (!(nodeMajor >= 24 || (nodeMajor === 23 && nodeMinor >= 4) || (nodeMajor === 22 && nodeMinor >= 13))) throw new Error(`Node.js ${process.versions.node} não é suportado. Instale Node.js 22.13 ou superior.`);
   if (capture('git', ['rev-parse', '--is-inside-work-tree']) !== 'true') throw new Error('Esta pasta não é um clone Git. Reinstale usando o repositório GitHub.');
 
   const branch = capture('git', ['branch', '--show-current']);

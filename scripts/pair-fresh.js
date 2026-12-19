@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'data');
 const AUTH = path.join(DATA, 'auth_info_baileys');
+const AUTH_DB = path.join(DATA, 'gouty-whatsapp-auth.sqlite');
 const PID = path.join(DATA, 'bot.pid');
 
 try {
@@ -23,21 +24,23 @@ try {
   if (!['ENOENT'].includes(error.code)) throw error;
 }
 
-if (fs.existsSync(AUTH)) {
+const authFiles = [AUTH, AUTH_DB, `${AUTH_DB}-wal`, `${AUTH_DB}-shm`].filter(item => fs.existsSync(item));
+if (authFiles.length) {
   const backups = path.join(DATA, 'session-backups');
   fs.mkdirSync(backups, { recursive: true, mode: 0o700 });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const target = path.join(backups, `auth-before-pair-${stamp}`);
-  fs.renameSync(AUTH, target);
-  console.log(`[GOUTY DEV] Sessão anterior preservada em: ${target}`);
+  fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+  for (const item of authFiles) fs.renameSync(item, path.join(target, path.basename(item)));
+  console.log(`[GOUTY BOT V1] Sessão anterior preservada em: ${target}`);
 } else {
-  console.log('[GOUTY DEV] Nenhuma sessão anterior encontrada. Iniciando primeiro pareamento.');
+  console.log('[GOUTY BOT V1] Nenhuma sessão anterior encontrada. Iniciando primeiro pareamento.');
 }
 
-console.log('[GOUTY DEV] Iniciando o pareamento numérico...\n');
+console.log('[GOUTY BOT V1] Iniciando o pareamento numérico...\n');
 const result = spawnSync(process.execPath, ['src/runtime.js', '--pair'], { cwd: ROOT, stdio: 'inherit' });
 if (result.error) {
-  console.error(`[GOUTY DEV] Não foi possível abrir o pareamento: ${result.error.message}`);
+  console.error(`[GOUTY BOT V1] Não foi possível abrir o pareamento: ${result.error.message}`);
   process.exitCode = 1;
 } else {
   process.exitCode = result.status ?? 1;

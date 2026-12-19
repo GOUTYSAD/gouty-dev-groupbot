@@ -3,17 +3,22 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-process.env.GOUTY_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'gouty-dev-test-'));
-const { initStore, getStore, getGroupConfig, updateGroupConfig, addStrike, getStrikes, clearStrikes } = await import('../src/store.js');
-const { getMessageText, matchesOwner, performGroupAction, handleGroupMessage } = await import('../src/moderation.js');
+process.env.GOUTY_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'gouty-bot-v1-test-'));
+const store = await import('../src/store.js');
+const {
+  initStore, getStore, getGroupConfig, updateGroupConfig, addStrike, getStrikes,
+  clearStrikes, addBan, removeBan, getBans, isBanned, setMute, removeMute, getMute
+} = store;
+const moderation = await import('../src/moderation.js');
+const { getMessageText, matchesOwner, performGroupAction, handleGroupMessage, handleGroupParticipantsUpdate, handleGroupJoinRequest, getCachedGroupMetadata } = moderation;
 initStore();
 
 const { classifyDisconnect, reconnectDelay, normalizePhone, isValidPhone } = await import('../src/connection-policy.js');
-const testDisconnectReasons = { loggedOut: 401, restartRequired: 515, connectionReplaced: 440, badSession: 500, multideviceMismatch: 411, forbidden: 403 };
-assert.equal(classifyDisconnect(testDisconnectReasons.loggedOut, testDisconnectReasons).retry, false);
-assert.equal(classifyDisconnect(testDisconnectReasons.restartRequired, testDisconnectReasons).kind, 'restart_required');
-assert.equal(classifyDisconnect(testDisconnectReasons.connectionReplaced, testDisconnectReasons).retry, false);
-assert.equal(classifyDisconnect(408, testDisconnectReasons).retry, true);
+const reasons = { loggedOut: 401, restartRequired: 515, connectionReplaced: 440, badSession: 500, multideviceMismatch: 411, forbidden: 403 };
+assert.equal(classifyDisconnect(reasons.loggedOut, reasons).retry, false);
+assert.equal(classifyDisconnect(reasons.restartRequired, reasons).kind, 'restart_required');
+assert.equal(classifyDisconnect(reasons.connectionReplaced, reasons).retry, false);
+assert.equal(classifyDisconnect(408, reasons).retry, true);
 assert.equal(reconnectDelay(0), 3000);
 assert.equal(reconnectDelay(2), 12000);
 assert.equal(reconnectDelay(0, 'restart_required'), 800);
@@ -21,17 +26,15 @@ assert.equal(normalizePhone('+55 (91) 99999-9999'), '5591999999999');
 assert.equal(isValidPhone('5591999999999'), true);
 assert.equal(isValidPhone('abc'), false);
 
-const TEST_OWNER_PHONE = '5591991234567';
-assert.equal(getStore().settings.ownerNumber, '', 'a distribuição pública não inclui telefone pessoal do proprietário');
-getStore().settings.ownerNumber = TEST_OWNER_PHONE;
+const OWNER = '5591991234567';
+assert.equal(getStore().settings.ownerNumber, '', 'distribuição não contém telefone pessoal');
+getStore().settings.ownerNumber = OWNER;
 
 const groupId = '120363000000000000@g.us';
 const config = getGroupConfig(groupId);
-assert.equal(config.active, false, 'grupos iniciam pausados');
+assert.equal(config.active, false, 'grupos começam pausados');
 assert.equal(Object.values(config.features).some(Boolean), false, 'proteções começam desligadas');
-assert.equal(getStore().settings.ownerNumber, TEST_OWNER_PHONE);
-
-updateGroupConfig(groupId, { active: true, features: { antiLink: true } });
+updateGroupConfig(groupId, { active: true, features: { antiLink: true, antiFlood: true } });
 assert.equal(getGroupConfig(groupId).features.antiLink, true);
 
 const member = '5511999999999@s.whatsapp.net';
@@ -40,46 +43,144 @@ assert.equal(getStrikes(groupId, member).length, 1);
 clearStrikes(groupId, member);
 assert.equal(getStrikes(groupId, member).length, 0);
 
+addBan(groupId, member, 'teste de ban');
+assert.equal(isBanned(groupId, member), true);
+assert.equal(Object.keys(getBans(groupId)).length, 1);
+assert.equal(removeBan(groupId, member), true);
+assert.equal(isBanned(groupId, member), false);
+
+setMute(groupId, member, 60_000, 'teste');
+assert.ok(getMute(groupId, member));
+assert.equal(removeMute(groupId, member), true);
+assert.equal(getMute(groupId, member), null);
+
 assert.equal(getMessageText({ conversation: 'mensagem de grupo' }), 'mensagem de grupo');
 assert.equal(getMessageText({ extendedTextMessage: { text: '!menu' } }), '!menu');
-const ownerMetadata = { participants: [{ id: `${TEST_OWNER_PHONE}@s.whatsapp.net`, phoneNumber: TEST_OWNER_PHONE, admin: 'admin' }] };
-assert.equal(matchesOwner(`${TEST_OWNER_PHONE}@s.whatsapp.net`, ownerMetadata), true);
+const ownerMetadata = { participants: [{ id: `${OWNER}@s.whatsapp.net`, phoneNumber: OWNER, admin: 'admin' }] };
+assert.equal(matchesOwner(`${OWNER}@s.whatsapp.net`, ownerMetadata), true);
 
-const botJid = '5591888888888@s.whatsapp.net';
-const targetJid = '5511999999999@s.whatsapp.net';
-const adminJid = '5511888888888@s.whatsapp.net';
+const botId = '5591888888888@s.whatsapp.net';
+const target = '5511999999999@s.whatsapp.net';
+const admin = '551188888888@s.whatsapp.net';
 const actionCalls = [];
 const mockSocket = {
-  user: { id: botJid },
-  groupMetadata: async () => ({ participants: [
-    { id: botJid, phoneNumber: '5591888888888', admin: 'admin' },
-    { id: `${TEST_OWNER_PHONE}@s.whatsapp.net`, phoneNumber: TEST_OWNER_PHONE, admin: 'admin' },
-    { id: targetJid, phoneNumber: '5511999999999', admin: null },
-    { id: adminJid, phoneNumber: '551188888888', admin: 'admin' }
+  user: { id: botId },
+  groupMetadata: async () => ({ subject: 'Grupo de teste', participants: [
+    { id: botId, phoneNumber: '5591888888888', admin: 'admin' },
+    { id: `${OWNER}@s.whatsapp.net`, phoneNumber: OWNER, admin: 'admin' },
+    { id: target, phoneNumber: '5511999999999', admin: null },
+    { id: admin, phoneNumber: '551188888', admin: 'admin' }
   ] }),
   sendMessage: async (...args) => actionCalls.push(['sendMessage', ...args]),
-  groupParticipantsUpdate: async (...args) => actionCalls.push(['groupParticipantsUpdate', ...args])
+  groupParticipantsUpdate: async (...args) => actionCalls.push(['groupParticipantsUpdate', ...args]),
+  groupSettingUpdate: async (...args) => actionCalls.push(['groupSettingUpdate', ...args]),
+  groupUpdateSubject: async (...args) => actionCalls.push(['groupUpdateSubject', ...args]),
+  groupUpdateDescription: async (...args) => actionCalls.push(['groupUpdateDescription', ...args]),
+  groupInviteCode: async () => 'invite-code',
+  groupRevokeInvite: async () => 'new-invite-code',
+  groupRequestParticipantsList: async () => [{ jid: target, request_method: 'invite_link' }],
+  groupRequestParticipantsUpdate: async (...args) => actionCalls.push(['groupRequestParticipantsUpdate', ...args]),
+  groupJoinApprovalMode: async (...args) => actionCalls.push(['groupJoinApprovalMode', ...args]),
+  groupToggleEphemeral: async (...args) => actionCalls.push(['groupToggleEphemeral', ...args]),
+  groupMemberAddMode: async (...args) => actionCalls.push(['groupMemberAddMode', ...args])
 };
 
 const actionGroup = '120363000000000002@g.us';
-const warning = await performGroupAction(mockSocket, actionGroup, 'warn', { target: targetJid, reason: 'Teste' });
+const warning = await performGroupAction(mockSocket, actionGroup, 'warn', { target, reason: 'Teste' });
 assert.equal(warning.strikes, 1);
-await assert.rejects(performGroupAction(mockSocket, actionGroup, 'kick', { target: `${TEST_OWNER_PHONE}@s.whatsapp.net` }), /protegido/i);
-await assert.rejects(performGroupAction(mockSocket, actionGroup, 'warn', { target: adminJid }), /administrador/i);
-await performGroupAction(mockSocket, actionGroup, 'promote', { target: targetJid });
-assert.equal(actionCalls.some(call => call[0] === 'groupParticipantsUpdate'), true);
+await assert.rejects(performGroupAction(mockSocket, actionGroup, 'kick', { target: `${OWNER}@s.whatsapp.net` }), /protegido/i);
+await assert.rejects(performGroupAction(mockSocket, actionGroup, 'warn', { target: admin }), /administrador/i);
+const promoteCallsBefore = actionCalls.filter(call => call[0] === 'groupParticipantsUpdate' && call[1] === actionGroup && call[3] === 'promote').length;
+await performGroupAction(mockSocket, actionGroup, 'promote', { target });
+const promoteCallsAfter = actionCalls.filter(call => call[0] === 'groupParticipantsUpdate' && call[1] === actionGroup && call[3] === 'promote').length;
+assert.equal(promoteCallsAfter - promoteCallsBefore, 1, 'o painel promove uma única vez');
+assert.equal(actionCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[1] === actionGroup && call[2][0] === target), true);
+await performGroupAction(mockSocket, actionGroup, 'setFeature', { feature: 'antiLink', enabled: true });
+assert.equal(getGroupConfig(actionGroup).features.antiLink, true);
 
 const activationGroup = '120363000000000003@g.us';
 await handleGroupMessage(mockSocket, {
-  key: { remoteJid: activationGroup, participant: `${TEST_OWNER_PHONE}@s.whatsapp.net` },
+  key: { remoteJid: activationGroup, participant: `${OWNER}@s.whatsapp.net` },
   message: { conversation: '!ativarbot' }
 });
-assert.equal(getGroupConfig(activationGroup).active, true, 'admin pode ativar o bot quando o bot também é admin');
+assert.equal(getGroupConfig(activationGroup).active, true);
 await handleGroupMessage(mockSocket, {
-  key: { remoteJid: activationGroup, participant: `${TEST_OWNER_PHONE}@s.whatsapp.net` },
+  key: { remoteJid: activationGroup, participant: `${OWNER}@s.whatsapp.net` },
   message: { conversation: '!desativarbot' }
 });
-assert.equal(getGroupConfig(activationGroup).active, false, 'admin pode pausar o gerenciamento');
+assert.equal(getGroupConfig(activationGroup).active, false);
+
+const groupAdminGroup = '120363000000000008@g.us';
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: groupAdminGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { conversation: '!pedidos' }
+});
+assert.equal(actionCalls.some(call => call[0] === 'sendMessage' && String(call[2]?.text || '').includes('PEDIDOS DE ENTRADA')), true, 'lista de pedidos de entrada é apresentada');
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: groupAdminGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { extendedTextMessage: { text: '!aprovar @5511999999999', contextInfo: { mentionedJid: [target] } } }
+});
+assert.equal(actionCalls.some(call => call[0] === 'groupRequestParticipantsUpdate' && call[1] === groupAdminGroup && call[3] === 'approve'), true, 'pedido de entrada pode ser aprovado');
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: groupAdminGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { conversation: '!aprovacao on' }
+});
+assert.equal(actionCalls.some(call => call[0] === 'groupJoinApprovalMode' && call[2] === 'on'), true, 'aprovação de entrada é configurável');
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: groupAdminGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { conversation: '!temporarias 7d' }
+});
+assert.equal(actionCalls.some(call => call[0] === 'groupToggleEphemeral' && call[2] === 604800), true, 'mensagens temporárias aplicam duração correta');
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: groupAdminGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { conversation: '!entrada admins' }
+});
+assert.equal(actionCalls.some(call => call[0] === 'groupMemberAddMode' && call[2] === 'admin_add'), true, 'modo de adição de participantes é configurável');
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: groupAdminGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { conversation: '!adicionar 5511888777666' }
+});
+assert.equal(actionCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[1] === groupAdminGroup && call[3] === 'add'), true, 'admin consegue solicitar inclusão de participante');
+assert.ok(getCachedGroupMetadata(groupAdminGroup), 'metadados recentes ficam disponíveis para o cache da Baileys');
+
+const adminActionGroup = '120363000000000005@g.us';
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: adminActionGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { extendedTextMessage: { text: '!banir @5511999999999 motivo de teste', contextInfo: { mentionedJid: [target] } } }
+});
+assert.equal(isBanned(adminActionGroup, target), true, 'banir registra a lista persistente');
+assert.equal(actionCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[3] === 'remove'), true);
+const failedBanGroup = '120363000000000009@g.us';
+const failedActionSocket = { ...mockSocket, groupParticipantsUpdate: async () => [{ status: '403' }] };
+await assert.rejects(performGroupAction(failedActionSocket, failedBanGroup, 'ban', { target, reason: 'sem permissão' }), /WhatsApp recusou/i);
+assert.equal(isBanned(failedBanGroup, target), false, 'banimento recusado pelo WhatsApp não entra na lista persistente');
+await assert.rejects(performGroupAction({ user: { id: botId }, groupMetadata: async () => ({ participants: [{ id: botId, admin: null }, { id: target, admin: null }] }), groupInviteCode: async () => 'unexpected' }, actionGroup, 'getInvite', {}), /administrador/i);
+const inviteResult = await performGroupAction(mockSocket, '120363000000000010@g.us', 'getInvite', {});
+assert.equal(inviteResult.inviteUrl, 'https://chat.whatsapp.com/invite-code', 'painel consulta link somente com o bot administrador');
+
+const muteGroup = '120363000000000006@g.us';
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: muteGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { extendedTextMessage: { text: '!silenciar @5511999999999 5m', contextInfo: { mentionedJid: [target] } } }
+});
+assert.ok(getMute(muteGroup, target), 'comando silenciar persiste o prazo');
+updateGroupConfig(muteGroup, { active: true });
+const deleteCountBefore = actionCalls.filter(call => call[0] === 'sendMessage' && call[2]?.delete).length;
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: muteGroup, participant: target, id: 'muted-message-1' },
+  message: { conversation: 'não posso falar' }
+});
+const deleteCountAfter = actionCalls.filter(call => call[0] === 'sendMessage' && call[2]?.delete).length;
+assert.ok(deleteCountAfter > deleteCountBefore, 'mensagens de usuário silenciado são apagadas');
+
+const bannedJoinGroup = '120363000000000007@g.us';
+addBan(bannedJoinGroup, target, 'ban de teste');
+await handleGroupParticipantsUpdate(mockSocket, { id: bannedJoinGroup, action: 'add', participants: [target] });
+assert.ok(actionCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[3] === 'remove'), 'usuário banido é removido ao retornar');
+let rejectedJoin = false;
+const joinSocket = { groupRequestParticipantsUpdate: async (id, participants, action) => { rejectedJoin = action === 'reject' && participants[0] === target; } };
+await handleGroupJoinRequest(joinSocket, { id: bannedJoinGroup, participant: target });
+assert.equal(rejectedJoin, true, 'solicitação de entrada de usuário banido é recusada');
 
 let privateMetadataCalls = 0;
 await handleGroupMessage({ groupMetadata: async () => { privateMetadataCalls += 1; } }, {
@@ -91,16 +192,16 @@ assert.equal(privateMetadataCalls, 0, 'mensagens privadas são ignoradas antes d
 const inactiveWhenNotAdmin = '120363000000000004@g.us';
 updateGroupConfig(inactiveWhenNotAdmin, { active: true });
 const noAdminSocket = {
-  user: { id: botJid },
-  groupMetadata: async () => ({ participants: [{ id: botJid, admin: null }, { id: targetJid, admin: null }] }),
+  user: { id: botId },
+  groupMetadata: async () => ({ participants: [{ id: botId, admin: null }, { id: target, admin: null }] }),
   sendMessage: async () => {}
 };
 await handleGroupMessage(noAdminSocket, {
-  key: { remoteJid: inactiveWhenNotAdmin, participant: targetJid },
+  key: { remoteJid: inactiveWhenNotAdmin, participant: target },
   message: { conversation: 'link sem permissão' }
 });
-assert.equal(getGroupConfig(inactiveWhenNotAdmin).active, false, 'gerenciamento pausa se o bot perder admin');
+assert.equal(getGroupConfig(inactiveWhenNotAdmin).active, false, 'proteções pausam se o bot perder admin');
 
-await (await import('../src/store.js')).saveStore();
+await store.saveStore();
 fs.rmSync(process.env.GOUTY_DATA_DIR, { recursive: true, force: true });
-console.log('SELFTEST OK: grupos exclusivos, ativação/pausa, permissões, proprietário, advertências e persistência.');
+console.log('SELFTEST OK: permissões, ban/kick/promote sem duplicação, falha de ban sem falso-registro, convites protegidos, avisos, mutes, anti-spam, pedidos de entrada, aprovação, mensagens temporárias, modo de adição, ações do painel e persistência.');

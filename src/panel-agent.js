@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_FILE = path.join(ROOT, 'config', 'agent.json');
-const BOT_VERSION = '1.4.0';
+const BOT_VERSION = '1.0.0';
 
 function readAgentConfig() {
   try {
@@ -26,15 +26,15 @@ export function startPanelAgent({ whatsapp }) {
   let config;
   try { config = readAgentConfig(); }
   catch (error) {
-    console.error(`[GOUTY DEV] ${error.message}`);
+    console.error(`[GOUTY BOT V1] ${error.message}`);
     return () => {};
   }
   if (!config) {
-    console.log('[GOUTY DEV] Terminal ainda não vinculado ao painel admin. O bot funcionará normalmente.');
+    console.log('[GOUTY BOT V1] Terminal ainda não vinculado ao painel admin. O bot funcionará normalmente.');
     return () => {};
   }
 
-  console.log('[GOUTY DEV] Ligação com o painel admin habilitada.');
+  console.log('[GOUTY BOT V1] Ligação com o painel admin habilitada.');
   let stopped = false;
   let timer = null;
   let retryMs = 5000;
@@ -102,10 +102,10 @@ export function startPanelAgent({ whatsapp }) {
       } else {
         commandResult = { type: type.slice(0, 20), ok: false, message: 'Comando não reconhecido pelo terminal.' };
       }
-      console.log(`[GOUTY DEV] Comando do painel executado: ${type || 'desconhecido'}.`);
+      console.log(`[GOUTY BOT V1] Comando do painel executado: ${type || 'desconhecido'}.`);
     } catch (error) {
       commandResult = { type, ok: false, message: String(error.message || error).slice(0, 200) };
-      console.error(`[GOUTY DEV] Falha no comando remoto ${type}: ${error.message}`);
+      console.error(`[GOUTY BOT V1] Falha no comando remoto ${type}: ${error.message}`);
     }
   };
 
@@ -116,11 +116,11 @@ export function startPanelAgent({ whatsapp }) {
     } catch (error) {
       if (error.permanent) {
         stopped = true;
-        console.error(`[GOUTY DEV] A credencial deste terminal foi revogada ou recusada. Vincule novamente pelo painel. ${error.message}`);
+        console.error(`[GOUTY BOT V1] A credencial deste terminal foi revogada ou recusada. Vincule novamente pelo painel. ${error.message}`);
         return;
       }
       if (Date.now() - lastNetworkWarning > 60000) {
-        console.error(`[GOUTY DEV] Sem comunicação com o painel admin: ${error.message}`);
+        console.error(`[GOUTY BOT V1] Sem comunicação com o painel admin: ${error.message}`);
         lastNetworkWarning = Date.now();
       }
       retryMs = Math.min(30000, Math.max(5000, Math.round(retryMs * 1.5)));
