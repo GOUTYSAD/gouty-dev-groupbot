@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_FILE = path.join(ROOT, 'config', 'agent.json');
-const BOT_VERSION = '1.3.0';
+const BOT_VERSION = '1.4.0';
 
 function readAgentConfig() {
   try {
@@ -90,7 +90,7 @@ export function startPanelAgent({ whatsapp }) {
     try {
       if (type === 'start') {
         await whatsapp.start();
-        commandResult = { type, ok: true, message: 'Conexão WhatsApp iniciada pelo painel.' };
+        commandResult = { type, ok: true, message: 'Solicitação de início recebida. O terminal está tentando conectar ao WhatsApp.' };
       } else if (type === 'pause') {
         await whatsapp.disconnect();
         commandResult = { type, ok: true, message: 'Conexão WhatsApp pausada pelo painel.' };
@@ -98,7 +98,7 @@ export function startPanelAgent({ whatsapp }) {
         await whatsapp.disconnect();
         await wait(1200);
         await whatsapp.start();
-        commandResult = { type, ok: true, message: 'Reconexão solicitada pelo painel.' };
+        commandResult = { type, ok: true, message: 'Reconexão solicitada. O terminal iniciou uma nova tentativa.' };
       } else {
         commandResult = { type: type.slice(0, 20), ok: false, message: 'Comando não reconhecido pelo terminal.' };
       }
@@ -126,8 +126,9 @@ export function startPanelAgent({ whatsapp }) {
       retryMs = Math.min(30000, Math.max(5000, Math.round(retryMs * 1.5)));
     }
     if (!stopped) {
+      // Keep the polling timer referenced so the process remains available
+      // to receive admin commands while WhatsApp is temporarily disconnected.
       timer = setTimeout(loop, retryMs);
-      timer.unref?.();
     }
   };
 

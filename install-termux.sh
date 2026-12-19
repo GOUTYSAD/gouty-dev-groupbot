@@ -29,7 +29,7 @@ if [[ "$IS_TERMUX" -eq 1 ]]; then
   command -v pkg >/dev/null 2>&1 || fail "O gerenciador pkg não foi encontrado. Abra o Termux oficial e tente novamente."
   echo '[1/5] Preparando o Termux...'
   pkg update -y
-  pkg install -y git curl
+  pkg install -y ca-certificates git curl
 
   if ! command -v node >/dev/null 2>&1; then
     echo '[2/5] Instalando Node.js LTS...'
@@ -88,8 +88,22 @@ fi
 echo '[4/5] Instalando dependências e executando verificações...'
 bash install.sh
 
-echo '[5/5] Iniciando o WhatsApp...'
-printf '\nNo WhatsApp: Aparelhos conectados > Conectar aparelho.\n'
-printf 'O QR Code será exibido abaixo, neste próprio terminal.\n'
-printf 'Mantenha o Termux aberto durante o uso.\n\n'
-npm start
+echo '[5/5] Preparando a conexão do WhatsApp...'
+printf '\nComo deseja conectar?\n'
+printf '  1) QR Code — precisa de outro aparelho para escanear.\n'
+printf '  2) Código numérico — recomendado se o WhatsApp está neste mesmo celular.\n\n'
+read -r -p 'Escolha [2]: ' CONNECTION_MODE
+case "${CONNECTION_MODE:-2}" in
+  1)
+    printf '\nAbra WhatsApp > Aparelhos conectados > Conectar aparelho e escaneie o QR.\n'
+    npm start
+    ;;
+  2)
+    printf '\nInforme seu número quando solicitado (DDI + DDD + número, somente dígitos).\n'
+    printf 'Depois digite o código em WhatsApp > Aparelhos conectados > Conectar com número de telefone.\n\n'
+    npm run pair
+    ;;
+  *)
+    fail 'Opção inválida. Execute novamente e escolha 1 (QR) ou 2 (código numérico).'
+    ;;
+esac

@@ -1,6 +1,6 @@
 {
   "name": "gouty-dev-groupbot",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "GOUTY DEV — bot WhatsApp exclusivo para administração e proteção de grupos",
   "type": "module",
@@ -13,10 +13,12 @@
     "update": "node scripts/update.js",
     "backup": "node scripts/backup.js",
     "status": "node scripts/status.js",
-    "check": "node --check src/runtime.js && node --check src/pairing-server.js && node --check src/panel-agent.js && node --check src/store.js && node --check src/whatsapp.js && node --check src/moderation.js && node --check scripts/link.js && node --check scripts/update.js && node --check scripts/backup.js && node --check scripts/status.js && node --check scripts/selftest.js",
+    "check": "node --check src/runtime.js && node --check src/pairing-server.js && node --check src/panel-agent.js && node --check src/store.js && node --check src/whatsapp.js && node --check src/connection-policy.js && node --check src/moderation.js && node --check scripts/link.js && node --check scripts/update.js && node --check scripts/backup.js && node --check scripts/status.js && node --check scripts/selftest.js && node --check scripts/pair-fresh.js && node --check scripts/diagnose.js",
     "selftest": "node scripts/selftest.js",
     "connect": "node src/runtime.js",
-    "link": "node scripts/link.js"
+    "link": "node scripts/link.js",
+    "pair:fresh": "node scripts/pair-fresh.js",
+    "diagnose": "node scripts/diagnose.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "7.2.4",

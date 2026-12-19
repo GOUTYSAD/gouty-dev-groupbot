@@ -1,69 +1,66 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 cd "$(dirname "$0")"
 
 IS_TERMUX=0
-if [ -n "${TERMUX_VERSION:-}" ] || [ -n "${PREFIX:-}" ] && [[ "${PREFIX:-}" == *com.termux* ]]; then
-  IS_TERMUX=1
-fi
+if [[ -n "${TERMUX_VERSION:-}" || "${PREFIX:-}" == *com.termux* ]]; then IS_TERMUX=1; fi
 
-if [ "$IS_TERMUX" -eq 1 ]; then
+if [[ "$IS_TERMUX" -eq 1 ]]; then
+  command -v pkg >/dev/null 2>&1 || { echo '[GOUTY] Abra o Termux oficial; pkg não foi encontrado.' >&2; exit 1; }
+  echo '[GOUTY 1/6] Atualizando a lista de pacotes...'
+  pkg update -y
+  echo '[GOUTY 2/6] Instalando ferramentas básicas...'
+  pkg install -y ca-certificates curl git
   if ! command -v node >/dev/null 2>&1; then
-    echo "[Termux] Instalando Node.js LTS..."
     pkg install -y nodejs-lts
   fi
-  # Desde nodejs-lts 24.13.0, o pacote do Termux deixou de incluir npm.
   if ! command -v npm >/dev/null 2>&1; then
-    echo "[Termux] Instalando npm separadamente..."
+    echo '[GOUTY] Esta versão do Termux distribui NPM separadamente.'
     pkg install -y npm
   fi
-  if ! command -v git >/dev/null 2>&1; then
-    echo "[Termux] Instalando Git..."
-    pkg install -y git
-  fi
+else
+  command -v node >/dev/null 2>&1 || { echo 'Node.js 20+ não encontrado.' >&2; exit 1; }
+  command -v npm >/dev/null 2>&1 || { echo 'NPM não encontrado.' >&2; exit 1; }
+  command -v git >/dev/null 2>&1 || { echo 'Git não encontrado.' >&2; exit 1; }
 fi
 
-if ! command -v node >/dev/null 2>&1; then
-  echo "Node.js não encontrado. No Termux execute: pkg install -y nodejs-lts"
-  exit 1
-fi
-
+hash -r
+command -v node >/dev/null 2>&1 || { echo '[GOUTY] Instalação do Node.js falhou.' >&2; exit 1; }
+command -v npm >/dev/null 2>&1 || { echo '[GOUTY] Instalação do NPM falhou. No Termux: pkg install -y npm' >&2; exit 1; }
+command -v git >/dev/null 2>&1 || { echo '[GOUTY] Git não encontrado.' >&2; exit 1; }
 NODE_MAJOR="$(node -p "Number(process.versions.node.split('.')[0])")"
-if [ "$NODE_MAJOR" -lt 20 ]; then
-  echo "Node.js 20 ou superior é obrigatório. Atual: $(node -v)"
-  exit 1
-fi
-
-if ! command -v npm >/dev/null 2>&1; then
-  echo "npm não encontrado. No Termux, rode: pkg install -y npm"
-  exit 1
-fi
+[[ "$NODE_MAJOR" -ge 20 ]] || { echo "[GOUTY] Node.js 20+ obrigatório; encontrado $(node -v)." >&2; exit 1; }
 
 mkdir -p data
 chmod 700 data 2>/dev/null || true
-if [ ! -f .env ]; then
-  cp .env.example .env
-  chmod 600 .env 2>/dev/null || true
+mkdir -p config
+if [[ ! -f config/bot.json ]]; then
+  echo '[GOUTY] config/bot.json não encontrado. O instalador não vai sobrescrever suas configurações.' >&2
+  exit 1
 fi
+if [[ ! -f .env ]]; then cp .env.example .env; chmod 600 .env 2>/dev/null || true; fi
 
-echo "Node.js: $(node -v)"
-echo "npm: $(npm -v)"
-npm install --omit=dev
+echo '[GOUTY 3/6] Ambiente detectado:'
+printf '  Node.js: %s\n  NPM: %s\n  Git: %s\n' "$(node -v)" "$(npm -v)" "$(git --version)"
+echo '[GOUTY 4/6] Instalando dependências...'
+npm install --omit=dev --no-audit --no-fund
+
+echo '[GOUTY 5/6] Verificando o projeto...'
 npm run check
 npm run selftest
+npm run diagnose
 
+echo '[GOUTY 6/6] Instalação concluída.'
 cat <<'TXT'
 
-Instalação concluída.
+COMO INICIAR:
+  QR Code (use outro aparelho para escanear): npm start
+  Código numérico (mais fácil no mesmo celular): npm run pair
+  Novo pareamento com backup da sessão antiga: npm run pair:fresh
+  Diagnóstico a qualquer momento: npm run diagnose
+  Verificar código e testes: npm run check && npm run selftest
 
-Para exibir o QR Code diretamente neste terminal: npm start
-Atalho equivalente no Termux: npm run connect
-Alternativa para gerar código numérico: npm run pair
-Para atualizar pelo GitHub: npm run update
-Para fazer backup da sessão e dados: npm run backup
-Para consultar o status local: npm run status
-
-O bot inicia com as proteções desligadas. Em cada grupo, promova o bot a administrador e envie !ativarbot.
-Depois, habilite as proteções necessárias individualmente.
+No WhatsApp: Configurações > Aparelhos conectados > Conectar aparelho.
+Mantenha o Termux aberto. No Android, remova a restrição de bateria do Termux.
 TXT

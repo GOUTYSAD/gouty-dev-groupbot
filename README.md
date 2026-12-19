@@ -1,83 +1,85 @@
-# GOUTY DEV — Bot de administração de grupos WhatsApp
+# GOUTY DEV 1.4.0 — Bot de administração de grupos WhatsApp
 
-Bot para administração e proteção de grupos WhatsApp, executado em Android/Termux, Linux ou VPS. O WhatsApp conecta pelo QR Code exibido no próprio terminal.
+Bot para administrar e proteger grupos WhatsApp, executado em Android/Termux, Linux ou VPS. Utiliza Baileys 7.2.4 e mantém a sessão local no dispositivo.
 
-## Instalação super simples no Termux
+## Instalação pública em um comando
 
-1. Instale o Termux oficial e abra-o.
-2. Copie e cole o comando abaixo. Não precisa de conta GitHub, chave SSH, token ou editar arquivo, desde que o repositório esteja público.
+No Termux oficial, cole o comando de instalação publicado na aba Instalação do painel. O repositório precisa ser público se o comando for distribuído sem autenticação GitHub.
 
 ```bash
 pkg update -y && pkg install -y curl && curl -fsSL https://raw.githubusercontent.com/GOUTYSAD/gouty-dev-groupbot/main/install-termux.sh -o "$TMPDIR/gouty-install.sh" && bash "$TMPDIR/gouty-install.sh"
 ```
 
-O instalador prepara Git, Node.js e npm, baixa o código por HTTPS, instala as dependências, executa verificações e inicia o bot. O QR aparece no terminal.
+O instalador verifica Node.js 20+, NPM e Git, instala dependências, executa testes e um diagnóstico local. Ao final, oferece QR ou código numérico; a opção padrão é o código, mais prática quando o WhatsApp está no mesmo celular. Não exige chave SSH nem token GitHub do usuário que instala.
 
-**Importante para quem publica o projeto:** o repositório GitHub precisa estar com visibilidade **Public** para qualquer pessoa instalar sem autenticação. Repositórios privados exigem credenciais; nunca coloque um token pessoal dentro do comando público.
+## Como conectar o WhatsApp
 
-## Vincular o Termux ao painel administrador
-
-Depois que o painel Plesk estiver atualizado para a versão 1.3.0:
-
-1. Entre no painel e abra **Conectar terminal**.
-2. Gere um código temporário de vinculação.
-3. Se o bot já estiver rodando no Termux, pressione `Ctrl+C` para voltar ao prompt.
-4. Copie o comando completo exibido pelo painel e cole no Termux.
-
-O comando atualiza o bot, troca o código temporário por uma credencial própria do terminal e inicia o bot novamente. A credencial fica em `config/agent.json` (permissão 0600) e é excluída do Git. O Termux envia sinais periódicos por HTTPS ao painel; não é preciso abrir portas no Android nem manter a página do painel aberta.
-
-No painel, a aba **Conectar terminal** mostra quando o terminal está online e se o WhatsApp está conectado. Também permite enviar **Ativar WhatsApp**, **Reconectar** e **Pausar** ao processo em execução. O botão **Remover terminal** revoga a credencial do aparelho.
-
-**Limite importante:** o painel só controla o processo enquanto o Termux estiver aberto, com internet e sem ter sido encerrado pelo Android. Se o celular desligar, o Termux for fechado à força ou o processo for interrompido, o painel não consegue iniciar o aplicativo Android remotamente. Abra o Termux e execute `cd ~/gouty-dev && npm start` novamente.
-
-A vinculação exige que o painel esteja publicado em HTTPS com certificado SSL válido. O código temporário expira em 10 minutos e só pode ser usado uma vez. Nunca compartilhe o arquivo `config/agent.json`, pois ele contém a credencial permanente daquele terminal.
-
-## Parear por código numérico
-
-Se preferir código numérico em vez do QR, interrompa o bot com `Ctrl+C` e execute:
-
-```bash
-cd ~/gouty-dev && npm run pair
-```
-
-Informe o telefone no formato internacional com DDI e DDD. No WhatsApp, escolha **Aparelhos conectados → Conectar aparelho → Conectar com número de telefone** e digite o código exibido.
-
-## Iniciar novamente
+### Opção A — QR Code (quando há outro aparelho para escanear)
 
 ```bash
 cd ~/gouty-dev && npm start
 ```
 
-## Atualizar depois de uma publicação
+No outro celular, abra WhatsApp → Configurações → Aparelhos conectados → Conectar aparelho e escaneie o QR do Termux. O QR expira e pode ser renovado automaticamente pelo WhatsApp; mantenha o terminal visível.
+
+### Opção B — Código numérico (recomendado quando Termux e WhatsApp estão no mesmo celular)
 
 ```bash
-cd ~/gouty-dev && npm run update
+cd ~/gouty-dev && npm run pair
 ```
 
-O atualizador cria backup de `.env` e `data/` antes de buscar a nova versão. A sessão do WhatsApp fica no dispositivo/servidor e não deve ser enviada ao GitHub.
+Digite o telefone da conta que será vinculada, com DDI + DDD + número, apenas dígitos (exemplo `5591999999999`). No WhatsApp, entre em Configurações → Aparelhos conectados → Conectar aparelho → Conectar com número de telefone e digite o código apresentado no Termux.
 
-## Outros comandos
+Se já existir uma sessão registrada, o GOUTY tentará reutilizá-la. Para iniciar um novo vínculo, preservando a sessão anterior em backup:
 
-| Comando | Para que serve |
+```bash
+cd ~/gouty-dev && npm run pair:fresh
+```
+
+O comando não apaga a sessão antiga: move-a para `data/session-backups/` antes de criar uma nova.
+
+## Conectar o terminal ao painel Plesk
+
+1. Atualize o painel para 1.4.0 e abra **Conectar terminal**.
+2. Gere um código de vinculação temporário no painel.
+3. Com o bot parado no Termux (`CTRL+C`), copie o comando completo fornecido pelo painel.
+4. Execute o comando no Termux. Ele vincula o aparelho por HTTPS e inicia o bot.
+
+O painel envia comandos permitidos (iniciar, pausar e reconectar) ao processo do Termux por polling HTTPS. Não há porta pública no celular. O terminal precisa continuar com o Termux aberto e conectado à internet.
+
+## Comandos úteis
+
+| Comando | Função |
 |---|---|
-| `npm start` | Inicia o bot e mostra o QR no terminal |
-| `npm run pair` | Gera código numérico de pareamento |
-| `npm run link -- --panel URL --code CODIGO` | Vincula este terminal ao painel admin |
-| `npm run status` | Mostra o estado local |
-| `npm run backup` | Faz backup dos dados locais |
-| `npm run check` | Verifica a sintaxe dos arquivos |
+| `npm start` | Inicia com QR no terminal |
+| `npm run pair` | Solicita código numérico de vinculação |
+| `npm run pair:fresh` | Arquiva a sessão existente e solicita novo código |
+| `npm run diagnose` | Verifica ambiente, dependências, pastas e sessão sem exibir segredos |
+| `npm run check` | Verifica sintaxe dos arquivos |
 | `npm run selftest` | Executa testes internos |
+| `npm run status` | Mostra status local |
+| `npm run backup` | Faz backup da sessão e dados locais |
+| `npm run update` | Atualiza o clone Git com backup dos dados |
 
-## Requisitos
+## Diagnóstico de QR/código
 
-- Android com Termux atualizado, Linux ou VPS.
-- Node.js 20 ou superior e npm. O instalador Termux instala o runtime e verifica o npm separadamente, pois algumas versões atuais do pacote Node.js LTS não o incluem por padrão.
-- O celular/servidor precisa permanecer ligado e conectado à internet. No Android, remova a restrição de bateria do Termux para reduzir interrupções.
-- Para ações administrativas, adicione o número do bot ao grupo e promova-o a administrador.
+- Se o WhatsApp já tiver uma sessão válida, não aparecerá QR; isso é esperado.
+- Se a sessão foi encerrada ou recusada, execute `npm run pair:fresh` para arquivá-la e começar de novo.
+- Se o QR não aparece em 45 segundos, confira internet, data/hora automática do Android e execute `npm run diagnose`.
+- Se aparecer `connection_replaced`, verifique se o bot não está iniciado em outro Termux, VPS ou dispositivo.
+- Após escanear o QR, o WhatsApp pode encerrar o primeiro socket com `restartRequired`; o GOUTY abre outro automaticamente para terminar a autenticação.
+- O QR exibido no mesmo celular não pode ser escaneado pela câmera daquele próprio aparelho; nesse cenário, use `npm run pair`.
 
-## Privacidade e segurança
+## Requisitos e estabilidade Android
 
-- Não compartilhe a pasta `data/`, `.env`, backups, logs privados ou credenciais de sessão.
-- O publicador do painel remove o número particular do proprietário do arquivo enviado a repositórios públicos.
-- Com o número do proprietário vazio, os comandos administrativos continuam disponíveis aos administradores do grupo.
-- Este projeto usa Baileys, uma biblioteca não oficial para integração com WhatsApp Web e não afiliada à Meta/WhatsApp. O uso pode estar sujeito a mudanças e restrições do serviço.
+- Termux oficial atualizado, Node.js 20 ou superior, NPM e Git.
+- Internet estável e data/hora automáticas no Android.
+- Desative otimização/restrição de bateria para Termux, permita dados em segundo plano e evite encerrar o aplicativo.
+- Não execute duas cópias do bot com a mesma pasta `data/`; o GOUTY agora usa `data/bot.pid` para bloquear inicializações duplicadas.
+
+## Segurança e privacidade
+
+- A sessão, credenciais, configurações e dados ficam em `data/`; nunca publique nem compartilhe essa pasta.
+- O token de ligação ao painel fica em `config/agent.json`; não o compartilhe.
+- `npm run pair:fresh` arquiva a sessão antiga, não a apaga definitivamente.
+- O projeto usa Baileys, biblioteca não oficial e não afiliada à Meta/WhatsApp. Mudanças de protocolo ou políticas do WhatsApp podem afetar a conexão.

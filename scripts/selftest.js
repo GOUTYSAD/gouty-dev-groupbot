@@ -7,6 +7,20 @@ process.env.GOUTY_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'gouty-dev-te
 const { initStore, getStore, getGroupConfig, updateGroupConfig, addStrike, getStrikes, clearStrikes } = await import('../src/store.js');
 const { getMessageText, matchesOwner, performGroupAction, handleGroupMessage } = await import('../src/moderation.js');
 initStore();
+
+const { classifyDisconnect, reconnectDelay, normalizePhone, isValidPhone } = await import('../src/connection-policy.js');
+const testDisconnectReasons = { loggedOut: 401, restartRequired: 515, connectionReplaced: 440, badSession: 500, multideviceMismatch: 411, forbidden: 403 };
+assert.equal(classifyDisconnect(testDisconnectReasons.loggedOut, testDisconnectReasons).retry, false);
+assert.equal(classifyDisconnect(testDisconnectReasons.restartRequired, testDisconnectReasons).kind, 'restart_required');
+assert.equal(classifyDisconnect(testDisconnectReasons.connectionReplaced, testDisconnectReasons).retry, false);
+assert.equal(classifyDisconnect(408, testDisconnectReasons).retry, true);
+assert.equal(reconnectDelay(0), 3000);
+assert.equal(reconnectDelay(2), 12000);
+assert.equal(reconnectDelay(0, 'restart_required'), 800);
+assert.equal(normalizePhone('+55 (91) 99999-9999'), '5591999999999');
+assert.equal(isValidPhone('5591999999999'), true);
+assert.equal(isValidPhone('abc'), false);
+
 const TEST_OWNER_PHONE = '5591991234567';
 assert.equal(getStore().settings.ownerNumber, '', 'a distribuição pública não inclui telefone pessoal do proprietário');
 getStore().settings.ownerNumber = TEST_OWNER_PHONE;
