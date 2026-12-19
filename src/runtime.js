@@ -5,6 +5,7 @@ import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { initStore, saveStore, logEvent, DATA_DIR, BOT_CONFIG } from './store.js';
 import { whatsapp } from './whatsapp.js';
+import { startPanelAgent } from './panel-agent.js';
 
 initStore();
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -15,6 +16,7 @@ try { fs.chmodSync(pidFile, 0o600); } catch {}
 const wantsPairing = process.argv.includes('--pair');
 const wantsWebPairing = process.argv.includes('--web');
 let pairingServer = null;
+let stopPanelAgent = () => {};
 let phone = '';
 if (wantsPairing) {
   const rl = readline.createInterface({ input, output });
@@ -42,6 +44,7 @@ console.log('================================================\n');
 
 const shutdown = async signal => {
   console.log(`\\n[GOUTY DEV] Recebido ${signal}. Encerrando com segurança...`);
+  try { stopPanelAgent(); } catch {}
   try { await whatsapp.disconnect(); } catch {}
   try { await saveStore(); } catch {}
   try { pairingServer?.close(); } catch {}
@@ -61,6 +64,7 @@ process.on('uncaughtException', error => {
 });
 
 try {
+  stopPanelAgent = startPanelAgent({ whatsapp });
   if (wantsWebPairing) {
     const { startPairingServer } = await import('./pairing-server.js');
     pairingServer = await startPairingServer();
@@ -71,6 +75,7 @@ try {
 } catch (error) {
   console.error(`[GOUTY DEV] Não foi possível iniciar a conexão: ${error.message}`);
   logEvent('conexão', `Falha ao iniciar: ${error.message}`, 'error');
+  try { stopPanelAgent(); } catch {}
   try { await whatsapp.disconnect(); } catch {}
   try { pairingServer?.close(); } catch {}
   try { fs.unlinkSync(pidFile); } catch {}

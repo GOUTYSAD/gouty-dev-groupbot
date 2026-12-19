@@ -7,3 +7,6 @@ logs/
 *.log
 npm-debug.log*
 .DS_Store
+
+# Credencial privada do vínculo com o painel Plesk
+/config/agent.json

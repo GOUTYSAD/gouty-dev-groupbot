@@ -15,6 +15,23 @@ O instalador prepara Git, Node.js e npm, baixa o código por HTTPS, instala as d
 
 **Importante para quem publica o projeto:** o repositório GitHub precisa estar com visibilidade **Public** para qualquer pessoa instalar sem autenticação. Repositórios privados exigem credenciais; nunca coloque um token pessoal dentro do comando público.
 
+## Vincular o Termux ao painel administrador
+
+Depois que o painel Plesk estiver atualizado para a versão 1.3.0:
+
+1. Entre no painel e abra **Conectar terminal**.
+2. Gere um código temporário de vinculação.
+3. Se o bot já estiver rodando no Termux, pressione `Ctrl+C` para voltar ao prompt.
+4. Copie o comando completo exibido pelo painel e cole no Termux.
+
+O comando atualiza o bot, troca o código temporário por uma credencial própria do terminal e inicia o bot novamente. A credencial fica em `config/agent.json` (permissão 0600) e é excluída do Git. O Termux envia sinais periódicos por HTTPS ao painel; não é preciso abrir portas no Android nem manter a página do painel aberta.
+
+No painel, a aba **Conectar terminal** mostra quando o terminal está online e se o WhatsApp está conectado. Também permite enviar **Ativar WhatsApp**, **Reconectar** e **Pausar** ao processo em execução. O botão **Remover terminal** revoga a credencial do aparelho.
+
+**Limite importante:** o painel só controla o processo enquanto o Termux estiver aberto, com internet e sem ter sido encerrado pelo Android. Se o celular desligar, o Termux for fechado à força ou o processo for interrompido, o painel não consegue iniciar o aplicativo Android remotamente. Abra o Termux e execute `cd ~/gouty-dev && npm start` novamente.
+
+A vinculação exige que o painel esteja publicado em HTTPS com certificado SSL válido. O código temporário expira em 10 minutos e só pode ser usado uma vez. Nunca compartilhe o arquivo `config/agent.json`, pois ele contém a credencial permanente daquele terminal.
+
 ## Parear por código numérico
 
 Se preferir código numérico em vez do QR, interrompa o bot com `Ctrl+C` e execute:
@@ -45,6 +62,7 @@ O atualizador cria backup de `.env` e `data/` antes de buscar a nova versão. A 
 |---|---|
 | `npm start` | Inicia o bot e mostra o QR no terminal |
 | `npm run pair` | Gera código numérico de pareamento |
+| `npm run link -- --panel URL --code CODIGO` | Vincula este terminal ao painel admin |
 | `npm run status` | Mostra o estado local |
 | `npm run backup` | Faz backup dos dados locais |
 | `npm run check` | Verifica a sintaxe dos arquivos |
