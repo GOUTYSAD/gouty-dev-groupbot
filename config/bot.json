@@ -1,0 +1,23 @@
+{
+    "schemaVersion": 1,
+    "product": "GOUTY DEV",
+    "ownerName": "GOUTY DEV",
+    "ownerNumber": "",
+    "botName": "GOUTY DEV",
+    "prefix": "!",
+    "defaultFeatures": {
+        "antiLink": false,
+        "antiInvite": false,
+        "antiFlood": false,
+        "antiRepeat": false,
+        "antiWords": false,
+        "antiMedia": false,
+        "welcome": false,
+        "goodbye": false
+    },
+    "defaultRules": "Respeite os participantes e os administradores. Não envie spam, links não autorizados ou conteúdo ofensivo.",
+    "defaultMaxMessages": 6,
+    "defaultFloodWindowSeconds": 8,
+    "defaultMaxStrikes": 3,
+    "defaultStrikeAction": "warn"
+}

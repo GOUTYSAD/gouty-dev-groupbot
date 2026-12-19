@@ -1,0 +1,27 @@
+{
+  "name": "gouty-dev-groupbot",
+  "version": "1.2.0",
+  "private": true,
+  "description": "GOUTY DEV — bot WhatsApp exclusivo para administração e proteção de grupos",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/runtime.js",
+    "pair": "node src/runtime.js --pair",
+    "update": "node scripts/update.js",
+    "backup": "node scripts/backup.js",
+    "status": "node scripts/status.js",
+    "check": "node --check src/runtime.js && node --check src/pairing-server.js && node --check src/store.js && node --check src/whatsapp.js && node --check src/moderation.js && node --check scripts/update.js && node --check scripts/backup.js && node --check scripts/status.js && node --check scripts/selftest.js",
+    "selftest": "node scripts/selftest.js",
+    "connect": "node src/runtime.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.2.4",
+    "dotenv": "16.6.1",
+    "pino": "9.9.0",
+    "qrcode-terminal": "0.12.0",
+    "qrcode": "1.5.4"
+  }
+}
