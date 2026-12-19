@@ -125,7 +125,7 @@ class WhatsAppManager {
     this.closeAuthStore = closeThisAuthStore;
     if (phone && state.creds?.registered) {
       console.log('[GOUTY BOT V1] Uma sessão já está salva. Vou tentar recuperar essa sessão em vez de criar outro vínculo.');
-      console.log('[GOUTY BOT V1] Se ela estiver inválida, use: npm run pair:fresh');
+      console.log('[GOUTY BOT V1] Se ela estiver inválida, use: npm run parear-novo');
     }
 
     const needsPairingCode = Boolean(phone && !state.creds?.registered);

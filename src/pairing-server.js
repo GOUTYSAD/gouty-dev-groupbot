@@ -29,7 +29,7 @@ const PAGE = `<!doctype html>
 </head>
 <body>
 <main>
-  <div class="brand"><div class="mark">G</div><div><b>GOUTY BOT V1</b><small>WHATSAPP PAIRING</small></div></div>
+  <div class="brand"><div class="mark">G</div><div><b>GOUTY BOT V1</b><small>VINCULAÇÃO DO WHATSAPP</small></div></div>
   <h1>Conectar WhatsApp</h1>
   <p class="intro">Esta tela é servida localmente pelo bot no Termux. Mantenha o Termux aberto enquanto faz a vinculação.</p>
   <section class="card">

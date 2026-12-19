@@ -1,5 +1,16 @@
 # Histórico de versões — GOUTY BOT V1
 
+## 1.0.2 — Português simples
+
+- Menu principal reescrito em português do Brasil.
+- Comandos recomendados simplificados e padronizados em português.
+- Adicionados atalhos curtos: `!tirar`, `!aviso`, `!calar`, `!liberar`, `!zeraravisos`, `!convite`, `!novolink`, `!definir-regras`, `!estado`, `!grupo` e outros.
+- Proteções agora aceitam `ligar` e `desligar`, além das opções antigas `on/off`.
+- Mantidos os comandos anteriores para não quebrar o uso existente.
+- Criados atalhos de manutenção em português: `npm run parear`, `npm run iniciar`, `npm run diagnostico`, `npm run verificar` e `npm run testar`.
+- Textos do pareamento e do terminal padronizados em português.
+
+
 ## 1.0.1 — Reconhecimento ADM e comandos rápidos
 
 - Corrigida a identificação de administradores usando JID, LID e JID alternativo/número de telefone.

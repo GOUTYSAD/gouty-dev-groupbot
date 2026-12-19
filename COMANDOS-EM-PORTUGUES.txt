@@ -1,0 +1,48 @@
+GOUTY BOT V1.0.2 — GUIA RÁPIDO
+
+MENU: !menu
+ADM: !adm
+SITUAÇÃO: !estado
+
+MEMBROS:
+!banir @pessoa
+!tirar @pessoa
+!promover @pessoa
+!rebaixar @pessoa
+!aviso @pessoa motivo
+!calar @pessoa 10m
+!liberar @pessoa
+!avisos @pessoa
+!zeraravisos @pessoa
+
+GRUPO:
+!abrir
+!fechar
+!convite
+!novolink
+!nome novo nome
+!desc nova descrição
+!regras
+!definir-regras escreva as regras
+!marcar
+!pedidos
+!aprovar @pessoa
+!recusar @pessoa
+
+PROTEÇÃO:
+!anti-link ligar/desligar
+!anti-convite ligar/desligar
+!anti-spam ligar/desligar
+!anti-repeticao ligar/desligar
+!anti-palavra ligar/desligar
+!anti-midia ligar/desligar
+!anti-mencao ligar/desligar
+!bem-vindo ligar/desligar
+!despedida ligar/desligar
+
+BOT:
+!ativar
+!pausar
+!config
+
+DICA: marque a pessoa ou responda à mensagem dela. Quem envia comandos administrativos precisa ser ADM. Para ações de grupo, o GOUTY BOT também precisa ser ADM.

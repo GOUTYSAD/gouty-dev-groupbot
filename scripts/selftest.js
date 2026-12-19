@@ -110,6 +110,41 @@ await handleGroupMessage(mockSocket, {
 });
 assert.equal(getGroupConfig(activationGroup).active, false);
 
+// Comandos principais em português simples e opções ligar/desligar.
+const portugueseGroup = '120363000000000014@g.us';
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: portugueseGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { conversation: '!anti-link ligar' }
+});
+assert.equal(getGroupConfig(portugueseGroup).features.antiLink, true, 'atalho anti-link liga a proteção');
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: portugueseGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { conversation: '!anti-spam ligar' }
+});
+assert.equal(getGroupConfig(portugueseGroup).features.antiFlood, true, 'atalho anti-spam liga o controle de excesso de mensagens');
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: portugueseGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { conversation: '!anti-spam desligar' }
+});
+assert.equal(getGroupConfig(portugueseGroup).features.antiFlood, false, 'desligar funciona em português');
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: portugueseGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { extendedTextMessage: { text: '!tirar @5511999999999', contextInfo: { mentionedJid: [target] } } }
+});
+assert.ok(actionCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[1] === portugueseGroup && call[3] === 'remove'), 'atalho !tirar remove participante');
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: portugueseGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { conversation: '!convite' }
+});
+assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === portugueseGroup && String(call[2]?.text || '').includes('chat.whatsapp.com/invite-code')), 'atalho !convite mostra o convite');
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: portugueseGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { conversation: '!menu' }
+});
+const portugueseMenu = actionCalls.filter(call => call[0] === 'sendMessage' && call[1] === portugueseGroup).at(-1)?.[2]?.text || '';
+assert.ok(portugueseMenu.includes('!banir') && portugueseMenu.includes('!tirar') && portugueseMenu.includes('ligar/desligar'), 'menu mostra comandos em português simples');
+assert.ok(!portugueseMenu.includes('!kick') && !portugueseMenu.includes('!close'), 'menu não mostra comandos antigos em inglês');
+
 const groupAdminGroup = '120363000000000008@g.us';
 await handleGroupMessage(mockSocket, {
   key: { remoteJid: groupAdminGroup, participant: `${OWNER}@s.whatsapp.net` },
@@ -269,4 +304,4 @@ assert.ok(denialCalls.some(call => call[0] === 'sendMessage' && String(call[2]?.
 
 await store.saveStore();
 fs.rmSync(process.env.GOUTY_DATA_DIR, { recursive: true, force: true });
-console.log('SELFTEST OK: ADM por JID/LID/PN, comandos do próprio número, atalhos curtos, bloqueio de membro comum, ban/kick/promote, permissões do bot, convites, avisos, mutes, anti-spam, pedidos de entrada, aprovação, mensagens temporárias, painel e persistência.');
+console.log('TESTES APROVADOS: reconhecimento de ADM, atalhos em português, bloqueio de membros comuns, banimento, remoção, promoção, permissões do bot, convites, avisos, silenciamento, proteção contra spam, pedidos de entrada, aprovação, mensagens temporárias, painel e salvamento de dados.');

@@ -54,12 +54,12 @@ npm run diagnose
 echo '[GOUTY 6/6] Instalação concluída.'
 cat <<'TXT'
 
-COMO INICIAR:
-  QR Code (use outro aparelho para escanear): npm start
-  Código numérico (mais fácil no mesmo celular): npm run pair
-  Novo pareamento com backup da sessão antiga: npm run pair:fresh
-  Diagnóstico a qualquer momento: npm run diagnose
-  Verificar código e testes: npm run check && npm run selftest
+COMO USAR:
+  QR Code (use outro aparelho para escanear): npm run iniciar
+  Código numérico (mais fácil no mesmo celular): npm run parear
+  Novo pareamento com backup da sessão antiga: npm run parear-novo
+  Diagnóstico a qualquer momento: npm run diagnostico
+  Verificar código e testes: npm run verificar && npm run testar
 
 No WhatsApp: Configurações > Aparelhos conectados > Conectar aparelho.
 Mantenha o Termux aberto. No Android, remova a restrição de bateria do Termux.

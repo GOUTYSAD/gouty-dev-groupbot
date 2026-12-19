@@ -16,7 +16,7 @@ function capture(command, args) {
 }
 
 async function main() {
-  console.log('=== GOUTY BOT V1 — ATUALIZADOR ===');
+  console.log('=== GOUTY BOT V1 — ATUALIZAÇÃO ===');
   const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
   if (!(nodeMajor >= 24 || (nodeMajor === 23 && nodeMinor >= 4) || (nodeMajor === 22 && nodeMinor >= 13))) throw new Error(`Node.js ${process.versions.node} não é suportado. Instale Node.js 22.13 ou superior.`);
   if (capture('git', ['rev-parse', '--is-inside-work-tree']) !== 'true') throw new Error('Esta pasta não é um clone Git. Reinstale usando o repositório GitHub.');
@@ -39,8 +39,8 @@ async function main() {
   console.log(`Backup de sessão/configurações: ${backupRoot}`);
 
   const oldCommit = capture('git', ['rev-parse', 'HEAD']);
-  console.log(`Origem: ${remote}`);
-  console.log(`Branch: ${branch}`);
+  console.log(`Endereço: ${remote}`);
+  console.log(`Versão: ${branch}`);
   run('git', ['fetch', '--prune', 'origin']);
   try {
     run('git', ['pull', '--ff-only', 'origin', branch]);
@@ -55,9 +55,9 @@ async function main() {
   const pm2 = spawnSync('pm2', ['describe', 'gouty-dev'], { cwd: ROOT, stdio: 'ignore' });
   if (pm2.status === 0) {
     run('pm2', ['restart', 'gouty-dev', '--update-env']);
-    console.log('Serviço PM2 reiniciado.');
+    console.log('Serviço reiniciado.');
   } else {
-    console.log('Código atualizado. Reinicie o bot manualmente: Ctrl+C e depois npm start.');
+    console.log('Código atualizado. Reinicie o bot manualmente: Ctrl+C e depois npm run iniciar.');
   }
   console.log('Atualização concluída. Sessão WhatsApp, advertências e configurações locais foram preservadas.');
 }

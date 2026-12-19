@@ -1,8 +1,8 @@
 {
   "name": "gouty-bot-v1",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": false,
-  "description": "GOUTY BOT V1 — plataforma de administração, proteção e moderação profissional de grupos WhatsApp",
+  "description": "GOUTY BOT V1 — administração simples de grupos do WhatsApp em português.",
   "type": "module",
   "engines": {
     "node": "^22.13.0 || >=23.4.0"
@@ -19,7 +19,15 @@
     "link": "node scripts/link.js",
     "pair:fresh": "node scripts/pair-fresh.js",
     "diagnose": "node scripts/diagnose.js",
-    "test": "node scripts/selftest.js"
+    "test": "node scripts/selftest.js",
+    "iniciar": "node src/runtime.js",
+    "parear": "node src/runtime.js --pair",
+    "parear-novo": "node scripts/pair-fresh.js",
+    "diagnostico": "node scripts/diagnose.js",
+    "verificar": "npm run check",
+    "testar": "node scripts/selftest.js",
+    "atualizar": "node scripts/update.js",
+    "situacao": "node scripts/status.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "7.2.4",

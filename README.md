@@ -1,114 +1,135 @@
-# GOUTY BOT V1 — Administração profissional de grupos
+# GOUTY BOT V1 — Administração simples de grupos
 
-O GOUTY BOT V1 é o motor de administração e moderação do ecossistema GOUTY. Ele roda no Termux, Linux ou VPS; a sessão WhatsApp permanece no dispositivo que executa o bot. O painel GOUTY DEV é opcional e serve para monitorar e controlar terminais vinculados por HTTPS.
+O GOUTY BOT V1 ajuda a organizar, proteger e administrar grupos do WhatsApp. Ele funciona no Termux, Linux ou servidor. A conta do WhatsApp fica conectada no aparelho que executa o bot. O painel GOUTY DEV é opcional.
 
-## Instalação simples
+## Instalação
 
-A instalação pública é publicada pelo painel. Depois de conectar o GitHub, publicar a pasta `bot-template/` e tornar o repositório público, copie o comando gerado na aba **Instalação** do painel e cole no Termux oficial. O comando publicado já contém o endereço e a branch corretos. Não use um URL de exemplo ou um repositório que ainda não foi publicado.
+No Termux, use a versão oficial disponível na loja indicada pelo projeto Termux. Depois, copie o comando de instalação fornecido pelo painel GOUTY DEV. O instalador prepara os programas necessários, baixa o bot e instala os componentes automaticamente.
 
-O instalador instala Git, Node.js LTS e NPM quando necessário, baixa o projeto por HTTPS, instala dependências e executa verificações. Para usar SQLite nativo do Node, é necessário Node.js 22.13+ (ou 23.4+; versões 24+ também são compatíveis). No Termux, use `nodejs-lts` e `npm` do repositório oficial do Termux.
+O bot precisa de Node.js 22.13 ou superior e NPM. No Termux, o instalador verifica e instala os dois.
 
 ## Conectar o WhatsApp
 
-**Código numérico — recomendado quando Termux e WhatsApp estão no mesmo celular:**
+**No mesmo celular — código numérico:**
 
 ```bash
 cd ~/gouty-dev
-npm run pair
+npm run parear
 ```
 
-Digite o telefone com DDI, DDD e número, somente dígitos. No WhatsApp, abra **Aparelhos conectados → Conectar aparelho → Conectar com número de telefone** e informe o código exibido no Termux.
+Digite seu número com país, DDD e número. Depois, no WhatsApp, abra **Aparelhos conectados → Conectar aparelho → Conectar com número de telefone** e informe o código que apareceu no Termux.
 
-**QR Code — quando há outro aparelho para escanear:**
+**Com outro celular — QR Code:**
 
 ```bash
 cd ~/gouty-dev
-npm start
+npm run iniciar
 ```
 
-Abra **Aparelhos conectados → Conectar aparelho** no outro telefone e leia o QR exibido no terminal.
+No outro celular, abra **Aparelhos conectados → Conectar aparelho** e leia o QR Code que aparece no Termux.
 
-**Novo pareamento com backup da sessão anterior:**
+**Começar um novo pareamento:**
 
 ```bash
 cd ~/gouty-dev
-npm run pair:fresh
+npm run parear-novo
 ```
 
-Esse comando arquiva o banco SQLite e/ou a sessão antiga em `data/session-backups/` antes de iniciar um vínculo novo. Não compartilhe os backups.
+A sessão antiga é guardada em uma pasta de segurança antes de iniciar outro pareamento. Não compartilhe essa pasta: ela contém dados de acesso ao WhatsApp.
 
-## Administração de grupos
+## Comandos simples do grupo
 
-O bot identifica administradores por JID, LID e número alternativo do participante. Antes de cada comando, atualiza os metadados do grupo para não usar um cargo antigo em cache. O próprio número conectado também pode enviar comandos ADM quando já é administrador do grupo.
+Envie `!menu` no grupo para ver a lista. Os comandos abaixo são em português. Você pode marcar a pessoa ou responder à mensagem dela.
 
-O bot deve ser administrador do grupo para ações que dependem de privilégios administrativos do WhatsApp. Os comandos de gestão são restritos aos administradores do grupo. O proprietário configurado em `config/bot.json` também pode administrar, mas não recebe poderes do WhatsApp que sua conta não tenha.
+| O que fazer | Comando |
+|---|---|
+| Ver o menu | `!menu` |
+| Conferir quem é ADM | `!adm` |
+| Ver a situação do bot | `!estado` |
+| Ver informações do grupo | `!grupo` |
+| Banir uma pessoa | `!banir @pessoa` |
+| Retirar uma pessoa | `!tirar @pessoa` |
+| Dar ADM | `!promover @pessoa` |
+| Retirar ADM | `!rebaixar @pessoa` |
+| Dar advertência | `!aviso @pessoa motivo` |
+| Silenciar | `!calar @pessoa 10m` |
+| Retirar silêncio | `!liberar @pessoa` |
+| Ver advertências | `!avisos @pessoa` |
+| Apagar advertências | `!zeraravisos @pessoa` |
+| Abrir o grupo | `!abrir` |
+| Fechar o grupo | `!fechar` |
+| Ver convite | `!convite` |
+| Criar novo convite | `!novolink` |
+| Mudar o nome | `!nome novo nome` |
+| Mudar a descrição | `!desc nova descrição` |
+| Ver as regras | `!regras` |
+| Definir as regras | `!definir-regras escreva as regras` |
+| Marcar participantes | `!marcar` |
+| Ver pedidos para entrar | `!pedidos` |
+| Aprovar pedido | `!aprovar @pessoa` |
+| Recusar pedido | `!recusar @pessoa` |
 
-| O que fazer | Comando curto | Também funciona |
-|---|---|---|
-| Conferir se você é ADM | `!adm` | `!checkadm` |
-| Banir membro | `!ban @membro` | `!banir` |
-| Remover membro | `!kick @membro` | `!expulsar` |
-| Promover a ADM | `!prom @membro` | `!promover` |
-| Rebaixar ADM | `!down @membro` | `!rebaixar` |
-| Advertir | `!adv @membro motivo` | `!advertir` |
-| Silenciar | `!mute @membro 10m` | `!silenciar` |
-| Retirar silêncio | `!unmute @membro` | `!dessilenciar` |
-| Ver advertências | `!warns @membro` | `!avisos` |
-| Abrir / fechar grupo | `!open` / `!close` | `!abrir` / `!fechar` |
-| Ver / renovar link | `!link` / `!newlink` | `!revogarlink` |
-| Ver / definir regras | `!rules` / `!setrules texto` | `!regras` / `!regras-set` |
-| Anti-link | `!antilink on/off` | — |
-| Anti-spam | `!antispam on/off` | `!antiflood` |
-| Anti-repetição | `!repeat on/off` | `!antirepeticao` |
-| Boas-vindas | `!welcome on/off` | `!bemvindo` |
-| Marcar todos | `!tag` | `!marcar` |
-| Adicionar participante | `!add 55DDDNUMERO` | `!adicionar` |
+## Ligar e desligar proteções
 
-Envie `!menu` para ver os comandos. Use menção ou responda à mensagem do participante nos comandos que exigem alvo. O comando `!adm` mostra separadamente se quem enviou e se o GOUTY BOT foram reconhecidos como administradores.
-
-## Exemplos
+Use sempre as palavras **ligar** ou **desligar**:
 
 ```text
-!banir @membro divulgação repetida
-!promover @membro
-!silenciar @membro 15m
-!advertir @membro primeira advertência
-!antilink on
-!permitirlink exemplo.com
-!aprovacao on
-!temporarias 7d
-!entrada admins
-!regras-set Respeite os participantes e não envie spam.
+!anti-link ligar
+!anti-link desligar
+!anti-convite ligar
+!anti-spam ligar
+!anti-repeticao ligar
+!anti-palavra ligar
+!anti-midia ligar
+!anti-mencao ligar
+!bem-vindo ligar
+!despedida ligar
 ```
 
-As proteções automáticas começam desativadas por grupo. Depois de promover o bot, envie `!ativarbot` e ative somente as regras desejadas. Isso evita apagar mensagens de um grupo antes de os administradores configurarem o comportamento.
+As proteções começam desligadas em cada grupo. Ative somente o que deseja usar. O bot precisa ser administrador para apagar mensagens e aplicar punições.
 
-## Painel GOUTY DEV
+## Ativar ou pausar o bot no grupo
 
-A aba **Conectar terminal** gera um código temporário. O comando emitido pelo painel vincula o Termux ao endpoint HTTPS e grava o token em `config/agent.json`, com permissões restritas. O painel pode acompanhar heartbeats e enviar somente os comandos previstos no agente (iniciar, pausar e reconectar). Não abre porta pública no Android. O Termux precisa continuar aberto e com internet para receber comandos.
+```text
+!ativar
+!pausar
+!config
+```
 
-## Diagnóstico e manutenção
+O comando `!ativar` exige que o GOUTY BOT já seja administrador do grupo. `!pausar` interrompe as proteções automáticas, mas mantém os comandos administrativos disponíveis.
+
+## Ligação com o painel GOUTY DEV
+
+No painel, abra **Conectar terminal** e gere um código. Depois, execute no Termux o comando apresentado pelo painel. A ligação é feita pela internet usando HTTPS. Não é necessário abrir uma porta no celular.
+
+O Termux precisa continuar aberto, com internet e sem restrição de bateria, para o painel acompanhar e controlar o bot.
+
+## Manutenção simples
 
 ```bash
-npm run diagnose
-npm run check
-npm run selftest
-npm run status
+npm run diagnostico
+npm run verificar
+npm run testar
+npm run situacao
 npm run backup
-npm run update
+npm run atualizar
 ```
 
-- `diagnose`: verifica Node.js, NPM, Git, dependências, escrita local, sessão e vínculo com o painel sem imprimir tokens.
-- `check`: valida sintaxe JavaScript.
-- `selftest`: testa regras, permissões, ações administrativas simuladas, proteção, persistência e recursos de grupo.
-- `backup`: copia `.env` e `data/` para uma pasta privada no diretório do usuário.
-- `update`: atualiza o clone Git com backup de dados e tenta rollback se a atualização falhar.
+- `diagnostico`: procura problemas na instalação e na sessão.
+- `verificar`: confere a sintaxe dos arquivos.
+- `testar`: executa testes internos sem conectar ao WhatsApp.
+- `situacao`: mostra se o bot está em execução e se existe sessão salva.
+- `backup`: guarda uma cópia dos dados locais.
+- `atualizar`: atualiza o projeto e tenta preservar os dados.
 
-No Android, remova a restrição de bateria do Termux, permita dados em segundo plano e não encerre o aplicativo. Não inicie duas instâncias usando a mesma pasta `data/`.
+## Regras importantes
 
-## Segurança e limitações
+- Quem envia comandos de administração precisa ser ADM do grupo.
+- Para expulsar, banir, promover, rebaixar ou alterar o grupo, o próprio GOUTY BOT também precisa ser ADM.
+- O bot protege administradores e o dono do grupo contra punições comuns.
+- Nunca compartilhe a pasta `data/`, o arquivo `.env`, a configuração de ligação com o painel ou os arquivos de sessão.
+- Baileys é uma ferramenta não oficial. O WhatsApp pode mudar o funcionamento ou limitar algumas ações.
 
-- Nunca publique `data/`, `.env`, `config/agent.json`, bancos SQLite de autenticação ou backups de sessão.
-- Não execute um comando de instalação recebido de fonte desconhecida. Confira o repositório antes de compartilhar o instalador.
-- A API de administração do grupo depende de permissões do WhatsApp e pode ser recusada mesmo quando o bot está conectado.
-- Baileys é uma biblioteca não oficial, não afiliada à Meta nem ao WhatsApp. Alterações de protocolo, limites e políticas da plataforma podem interromper a conexão. A estabilidade de uma conexão real só pode ser validada no dispositivo e na conta usados pelo operador.
+## Comandos antigos
+
+Os comandos em inglês da versão anterior continuam aceitos como atalhos antigos. Os comandos em português deste manual são os recomendados.

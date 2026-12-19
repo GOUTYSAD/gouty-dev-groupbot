@@ -165,7 +165,7 @@ function resolveRequestParticipant(message, args) {
 
 function parseEphemeralSeconds(value) {
   const raw = String(value || '').trim().toLowerCase();
-  if (['off', 'desativado', 'desligado', '0'].includes(raw)) return 0;
+  if (['off', 'desativado', 'desligado', 'desligar', '0'].includes(raw)) return 0;
   const choices = { '24h': 86_400, '1d': 86_400, '7d': 604_800, '90d': 7_776_000 };
   if (choices[raw]) return choices[raw];
   const duration = parseDuration(raw, null);
@@ -203,6 +203,13 @@ function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/
 
 function normalizeText(value) {
   return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ').trim();
+}
+
+function parseToggle(value) {
+  const normalized = normalizeText(value);
+  if (['ligar', 'ligado', 'ativar', 'ativado', 'sim', 's', 'on', '1'].includes(normalized)) return true;
+  if (['desligar', 'desligado', 'desativar', 'desativado', 'nao', 'n', 'off', '0'].includes(normalized)) return false;
+  return null;
 }
 
 function extractUrls(text) {
@@ -327,8 +334,8 @@ async function applyWarning(socket, groupId, target, reason, config, actor = 'GO
 
 function configSummary(config) {
   const labels = {
-    antiLink: 'Anti-link', antiInvite: 'Anti-convite', antiFlood: 'Anti-flood', antiRepeat: 'Anti-repetição',
-    antiWords: 'Palavras bloqueadas', antiMedia: 'Anti-mídia', antiMention: 'Anti-menções', welcome: 'Boas-vindas', goodbye: 'Despedida'
+    antiLink: 'Bloqueio de links', antiInvite: 'Bloqueio de convites', antiFlood: 'Controle de mensagens em excesso', antiRepeat: 'Bloqueio de repetição',
+    antiWords: 'Bloqueio de palavras', antiMedia: 'Bloqueio de mídias', antiMention: 'Limite de marcações', welcome: 'Boas-vindas', goodbye: 'Despedida'
   };
   return Object.entries(labels).map(([key, label]) => `${config.features?.[key] ? '🟢' : '⚪'} ${label}`).join('\n');
 }
@@ -336,55 +343,84 @@ function configSummary(config) {
 function commandMenu(prefix) {
   return [
     '╭━━〔 *GOUTY BOT V1* 〕━━╮',
-    '│ Comandos rápidos de administração',
+    '│ Administração simples de grupos',
     '╰━━━━━━━━━━━━━━━━━━━━━━╯',
     '',
+    '*ATALHOS*',
+    `• ${prefix}menu — ver este menu`,
+    `• ${prefix}adm — conferir quem é ADM`,
+    `• ${prefix}estado — situação do bot`,
+    `• ${prefix}grupo — informações do grupo`,
+    '',
     '*MEMBROS*',
-    `• ${prefix}ban @membro — banir`,
-    `• ${prefix}kick @membro — remover`,
-    `• ${prefix}prom @membro — promover ADM`,
-    `• ${prefix}down @membro — rebaixar ADM`,
-    `• ${prefix}adv @membro [motivo]`,
-    `• ${prefix}mute @membro [10m]`,
-    `• ${prefix}unmute @membro`,
-    `• ${prefix}warns @membro — ver avisos`,
+    `• ${prefix}banir @membro — banir`,
+    `• ${prefix}tirar @membro — remover`,
+    `• ${prefix}promover @membro — dar ADM`,
+    `• ${prefix}rebaixar @membro — retirar ADM`,
+    `• ${prefix}aviso @membro motivo — advertir`,
+    `• ${prefix}calar @membro 10m — silenciar`,
+    `• ${prefix}liberar @membro — retirar silêncio`,
+    `• ${prefix}avisos @membro — ver avisos`,
+    `• ${prefix}zeraravisos @membro — apagar avisos`,
     '',
     '*GRUPO*',
-    `• ${prefix}open / ${prefix}close`,
-    `• ${prefix}link / ${prefix}newlink`,
-    `• ${prefix}name texto / ${prefix}desc texto`,
-    `• ${prefix}rules / ${prefix}setrules texto`,
-    `• ${prefix}tag texto — marcar todos`,
+    `• ${prefix}abrir / ${prefix}fechar — liberar ou travar mensagens`,
+    `• ${prefix}convite / ${prefix}novolink — link do grupo`,
+    `• ${prefix}nome texto / ${prefix}desc texto`,
+    `• ${prefix}regras / ${prefix}definir-regras texto`,
+    `• ${prefix}marcar — marcar todos`,
+    `• ${prefix}pedidos / ${prefix}aprovar / ${prefix}recusar`,
     '',
     '*PROTEÇÃO*',
-    `• ${prefix}antilink on/off`,
-    `• ${prefix}antispam on/off`,
-    `• ${prefix}repeat on/off`,
-    `• ${prefix}words on/off`,
-    `• ${prefix}media on/off`,
-    `• ${prefix}welcome on/off`,
+    `• ${prefix}anti-link ligar/desligar`,
+    `• ${prefix}anti-convite ligar/desligar`,
+    `• ${prefix}anti-spam ligar/desligar`,
+    `• ${prefix}anti-repeticao ligar/desligar`,
+    `• ${prefix}anti-palavra ligar/desligar`,
+    `• ${prefix}anti-midia ligar/desligar`,
+    `• ${prefix}anti-mencao ligar/desligar`,
+    `• ${prefix}bem-vindo ligar/desligar`,
+    `• ${prefix}despedida ligar/desligar`,
     '',
-    `• ${prefix}menu | ${prefix}status | ${prefix}adm — conferir ADM`,
-    `• ${prefix}config | ${prefix}on | ${prefix}off`,
+    '*BOT*',
+    `• ${prefix}ativar / ${prefix}pausar`,
+    `• ${prefix}config — ver configurações`,
     '',
-    '_Use menção ou responda à mensagem do membro. Quem envia precisa ser ADM do grupo; para ações que alteram o grupo, o GOUTY BOT também precisa ser ADM._'
+    '_Use a marcação ou responda à mensagem do membro. Quem envia precisa ser ADM. Para ações no grupo, o GOUTY BOT também precisa ser ADM._',
+    '_Nas proteções, use sempre: ligar ou desligar._'
   ].join('\n');
 }
 
 const COMMAND_ALIASES = Object.freeze({
-  b: 'banir', ban: 'banir', kick: 'expulsar', exp: 'expulsar', add: 'adicionar',
+  // Atalhos em português — forma recomendada.
+  tirar: 'expulsar', remover: 'expulsar', exp: 'expulsar',
+  aviso: 'advertir', advertencia: 'advertir', adv: 'advertir',
+  calar: 'silenciar', silencio: 'silenciar', liberar: 'dessilenciar', soltar: 'dessilenciar',
+  zeraravisos: 'zeraradv', limparavisos: 'zeraradv',
+  convite: 'link', novolink: 'revogarlink', 'novo-link': 'revogarlink',
+  'definir-regras': 'regras-set', definirregras: 'regras-set',
+  desc: 'descricao', grupo: 'info', estado: 'status', veradmins: 'admins', administradores: 'admins', teste: 'ping',
+  todos: 'marcar', marcar: 'marcar',
+  ativar: 'ativarbot', pausar: 'desativarbot', iniciar: 'ativarbot', parar: 'desativarbot',
+  'anti-link': 'antilink', 'anti-convite': 'anticonvite',
+  'anti-spam': 'antiflood', 'anti-flood': 'antiflood',
+  'anti-repeticao': 'antirepeticao', 'anti-palavra': 'antipalavra',
+  'anti-midia': 'antimedia', 'anti-mencao': 'antimencao',
+  'bem-vindo': 'bemvindo', 'boas-vindas': 'bemvindo',
+  // Compatibilidade com comandos antigos.
+  b: 'banir', ban: 'banir', kick: 'expulsar', add: 'adicionar',
   prom: 'promover', up: 'promover', down: 'rebaixar', demote: 'rebaixar',
-  adv: 'advertir', warn: 'advertir', warns: 'avisos', clearwarns: 'zeraradv',
+  warn: 'advertir', warns: 'avisos', clearwarns: 'zeraradv',
   mute: 'silenciar', unmute: 'dessilenciar',
   open: 'abrir', unlock: 'abrir', close: 'fechar', lock: 'fechar',
   newlink: 'revogarlink', url: 'link', cfg: 'config',
   on: 'ativarbot', off: 'desativarbot', peds: 'pedidos', yes: 'aprovar', no: 'recusar',
   me: 'admcheck', adm: 'admcheck', checkadm: 'admcheck',
-  setrules: 'regras-set', rules: 'regras', name: 'nome', desc: 'descricao',
-  tag: 'marcar', del: 'apagar',
-  antispam: 'antiflood', repeat: 'antirepeticao', words: 'antipalavra',
-  media: 'antimedia', mention: 'antimencao', welcome: 'bemvindo', bye: 'despedida',
-  allowlink: 'permitirlink', dellink: 'removerlink', addword: 'addpalavra', delword: 'delpalavra'
+  setrules: 'regras-set', rules: 'regras', name: 'nome',
+  tag: 'marcar', del: 'apagar', antispam: 'antiflood', repeat: 'antirepeticao',
+  words: 'antipalavra', media: 'antimedia', mention: 'antimencao',
+  welcome: 'bemvindo', bye: 'despedida', allowlink: 'permitirlink',
+  dellink: 'removerlink', addword: 'addpalavra', delword: 'delpalavra'
 });
 
 function canonicalCommand(raw) {
@@ -416,7 +452,7 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
   if (requiresBotAdmin.has(command) && !botAdmin) return reply('⚠️ Promova o GOUTY BOT a administrador para executar esta ação.');
 
   if (['menu', 'ajuda', 'help'].includes(command)) return reply(commandMenu(prefix));
-  if (command === 'ping') return reply('🏓 GOUTY BOT V1 online.');
+  if (command === 'ping') return reply('🏓 GOUTY BOT V1 funcionando.');
   if (command === 'admcheck') {
     const member = findParticipant(metadata, senderIdentity);
     const senderAdmin = matchesOwner(senderIdentity, metadata) || isAdminParticipant(member);
@@ -425,7 +461,7 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
   }
   if (['status', 'statusbot'].includes(command)) {
     const enabled = Object.entries(config.features || {}).filter(([, value]) => value).length;
-    return reply(`╭━━〔 *GOUTY BOT V1* 〕━━╮\n│ Grupo: ${metadata.subject || 'Sem nome'}\n│ Gerenciamento: ${config.active ? 'ATIVO' : 'PAUSADO'}\n│ Bot admin: ${botAdmin ? 'SIM' : 'NÃO'}\n│ Proteções: ${enabled}/9\n│ Membros: ${(metadata.participants || []).length}\n╰━━━━━━━━━━━━━━━━━━━━╯`);
+    return reply(`╭━━〔 *GOUTY BOT V1* 〕━━╮\n│ Grupo: ${metadata.subject || 'Sem nome'}\n│ Gerenciamento: ${config.active ? 'ATIVO' : 'PAUSADO'}\n│ Bot é ADM: ${botAdmin ? 'SIM' : 'NÃO'}\n│ Proteções: ${enabled}/9\n│ Membros: ${(metadata.participants || []).length}\n╰━━━━━━━━━━━━━━━━━━━━╯`);
   }
   if (command === 'ativarbot') {
     if (!botAdmin) return reply('⚠️ Primeiro promova o GOUTY BOT a administrador deste grupo.');
@@ -442,11 +478,10 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
       antilink: 'antiLink', anticonvite: 'antiInvite', antiflood: 'antiFlood', antirepeticao: 'antiRepeat',
       antipalavra: 'antiWords', antimedia: 'antiMedia', antimencao: 'antiMention', bemvindo: 'welcome', despedida: 'goodbye'
     };
-    if (!option) return reply(`⚙️ *CONFIGURAÇÃO DO GRUPO*\n\n${configSummary(config)}\n\nUse ${prefix}config antilink on/off ou os atalhos do menu.\nLimite de flood: ${config.maxMessages} mensagens / ${config.floodWindowSeconds}s\nLimite de menções: ${config.maxMentions}\nAdvertências: ${config.maxStrikes} (${config.strikeAction}).`);
+    if (!option) return reply(`⚙️ *CONFIGURAÇÃO DO GRUPO*\n\n${configSummary(config)}\n\nUse ${prefix}anti-link ligar ou desligar.\nLimite de flood: ${config.maxMessages} mensagens / ${config.floodWindowSeconds}s\nLimite de menções: ${config.maxMentions}\nAdvertências: ${config.maxStrikes} (${config.strikeAction}).`);
     const feature = featureMap[option];
-    const value = String(args[1] || '').toLowerCase();
-    if (!feature || !['on', 'off', 'ativar', 'desativar'].includes(value)) return reply(`Uso: ${prefix}config <proteção> on/off`);
-    const enabled = ['on', 'ativar'].includes(value);
+    const enabled = parseToggle(args[1]);
+    if (!feature || enabled === null) return reply(`Uso: ${prefix}config antilink ligar ou desligar.`);
     updateGroupConfig(groupId, { features: { [feature]: enabled } });
     return reply(`✅ ${option}: ${enabled ? 'ATIVADO' : 'DESATIVADO'}.`);
   }
@@ -532,9 +567,8 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
     return reply(action === 'approve' ? `✅ Pedido de @${bareJid(participant)} aprovado.` : `🚫 Pedido de @${bareJid(participant)} recusado.`);
   }
   if (command === 'aprovacao') {
-    const value = String(args[0] || '').toLowerCase();
-    if (!['on', 'off', 'ativar', 'desativar'].includes(value)) return reply(`Uso: ${prefix}aprovacao on/off`);
-    const enabled = ['on', 'ativar'].includes(value);
+    const enabled = parseToggle(args[0]);
+    if (enabled === null) return reply(`Uso: ${prefix}aprovacao ligar ou desligar.`);
     await socket.groupJoinApprovalMode(groupId, enabled ? 'on' : 'off');
     return reply(`✅ Aprovação de novos participantes ${enabled ? 'ATIVADA' : 'DESATIVADA'}.`);
   }
@@ -656,11 +690,15 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
     boasvindas: 'welcome', despedida: 'goodbye'
   };
   if (featureAliases[command]) {
-    const setting = String(args[0] || '').toLowerCase();
-    if (!['on', 'off', 'ativar', 'desativar'].includes(setting)) return reply(`Uso: ${prefix}${command} on/off`);
-    const enabled = ['on', 'ativar'].includes(setting);
+    const enabled = parseToggle(args[0]);
+    if (enabled === null) return reply(`Uso: ${prefix}${command} ligar ou desligar.`);
     updateGroupConfig(groupId, { features: { [featureAliases[command]]: enabled } });
-    return reply(`✅ ${command}: ${enabled ? 'ATIVADO' : 'DESATIVADO'}.`);
+    const featureNames = {
+      antiLink: 'Bloqueio de links', antiInvite: 'Bloqueio de convites', antiFlood: 'Controle de mensagens em excesso',
+      antiRepeat: 'Bloqueio de repetição', antiWords: 'Bloqueio de palavras', antiMedia: 'Bloqueio de mídias',
+      antiMention: 'Limite de marcações', welcome: 'Boas-vindas', goodbye: 'Despedida'
+    };
+    return reply(`✅ ${featureNames[featureAliases[command]]}: ${enabled ? 'LIGADO' : 'DESLIGADO'}.`);
   }
   if (command === 'addpalavra' || command === 'delpalavra' || command === 'rmpalavra') {
     const word = args.join(' ').trim().toLowerCase();
