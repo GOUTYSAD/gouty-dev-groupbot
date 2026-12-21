@@ -1,4 +1,4 @@
-# GOUTY GUARD 1.0.12 — Moderação para grupos de blitz
+# GOUTY GUARD 1.0.14 — Moderação para grupos de blitz
 
 O GOUTY GUARD ajuda a proteger e administrar o grupo de blitz configurado. Ele funciona no Termux, Linux ou servidor. A conta do WhatsApp fica conectada no aparelho que executa o bot. O painel GOUTY DEV é opcional.
 
@@ -6,7 +6,7 @@ O GOUTY GUARD ajuda a proteger e administrar o grupo de blitz configurado. Ele f
 
 ### Proteção padrão do grupo
 
-O perfil inicial é adequado a grupos de blitz: anti-link, anti-convite, anti-flood e anti-repetição ficam ligados. **Anti-mídia e anti-encaminhado foram removidos do perfil e não podem ser reativados pelo comando ou painel**: fotos, vídeos, localizações e mensagens encaminhadas ficam sempre liberados. Fotos, vídeos, documentos e mensagens encaminhadas também não são contados pelo anti-flood/anti-repetição, para não punir uma sequência de evidências de blitz. O anti-link continua analisando textos e legendas, inclusive em fotos e mensagens encaminhadas. Os filtros secundários permanecem desligados por padrão. O detector de links também reconhece domínios sem `https://` ou `www`.
+O perfil inicial é adequado a grupos de blitz: anti-link, anti-convite, anti-flood e anti-repetição ficam ligados. **Todos os filtros de mídia foram removidos permanentemente**: fotos, vídeos, áudios, documentos, figurinhas, contatos, enquetes, localizações, Status, mensagens de visualização única e encaminhamentos ficam liberados e não podem ser bloqueados por comando, banco antigo ou painel. Mídias, mensagens encaminhadas e textos de informes/perguntas sobre blitz ficam fora do anti-flood/anti-repetição, para não punir evidências nem conversas operacionais repetidas. Essa exceção não desativa o anti-link/anti-convite: links não autorizados continuam sendo removidos e podem gerar advertência. O anti-link continua analisando textos e legendas, inclusive em fotos e mensagens encaminhadas. O anti-flood conta apenas mensagens de texto comum; payloads de mídia não são contados. O detector de links também reconhece domínios sem `https://` ou `www`.
 
 **Modo Dono/ADM:** todos os administradores identificados pelo WhatsApp e o proprietário configurado ficam isentos de advertências automáticas. O comando `!admins` lista a equipe reconhecida e `!modo-dono` mostra o estado da proteção. A automoderação nunca expulsa nem bane; só registra advertências em membros comuns. O comando `!banir @pessoa` continua manual e exclusivo do proprietário configurado.
 
@@ -142,7 +142,7 @@ Use sempre as palavras **ligar** ou **desligar**:
 !despedida ligar
 ```
 
-O perfil do grupo já inicia ativo com anti-link, anti-convite, anti-flood e anti-repetição ligados. Anti-mídia e anti-encaminhado foram retirados e não podem ser reativados; filtros opcionais restantes começam desligados. Mídia e encaminhamentos não entram na contagem anti-flood/anti-repetição, mas links em legendas continuam sendo bloqueados. O bot precisa ser administrador para apagar links e aplicar advertências.
+O perfil do grupo já inicia ativo com anti-link, anti-convite, anti-flood e anti-repetição ligados. Nenhum tipo de mídia, Status, anexo ou encaminhamento é bloqueado ou entra na contagem anti-flood/anti-repetição. Os informes e perguntas sobre blitz também podem ser repetidos sem advertência por essas duas regras. Links em legendas continuam sujeitos ao anti-link. O bot precisa ser administrador para apagar links e aplicar advertências.
 
 ## Ativar ou pausar o bot no grupo
 
@@ -191,17 +191,9 @@ npm run atualizar
 Os comandos em inglês da versão anterior continuam aceitos como atalhos antigos. Os comandos em português deste manual são os recomendados.
 
 
-## Proteções adicionais da versão 1.0.5
+## Política de mídia da versão 1.0.14
 
-- `!anti-status ligar/desligar`: apaga Status publicados dentro do grupo quando recebidos pela conexão e remove avisos de menção ao grupo em Status pessoal. O WhatsApp não oferece uma configuração de grupo para impedir ou apagar o Status pessoal original; nesses casos o bot só consegue tratar o aviso recebido no grupo.
-- `!anti-enquete ligar/desligar`: remove enquetes.
-- `!anti-contato ligar/desligar`: remove cartões de contato.
-- `!anti-figurinha ligar/desligar`: remove figurinhas.
-- O anti-encaminhado foi retirado do perfil de blitz; mensagens encaminhadas permanecem permitidas.
-- `!anti-visualizacaounica ligar/desligar`: remove mensagens de visualização única.
-
-As proteções de exclusão exigem `!ativar` no grupo e que o GOUTY GUARD seja administrador. Administradores e proprietário são isentos de toda a automoderação. Em grupos de blitz, mídia e encaminhamentos são sempre permitidos por regra fixa; a localização é isenta de punição em qualquer configuração.
-
+Todos os tipos de mídia, anexos, Status, enquetes, contatos, figurinhas, mensagens de visualização única e encaminhamentos são liberados. Não existem comandos nem opções de painel para bloquear esses conteúdos. O anti-flood conta somente mensagens de texto; informes e perguntas sobre blitz não recebem advertência por repetição/flood. O anti-link e o anti-convite continuam ativos, inclusive em legendas.
 
 ## Modo Dono e identificação de administradores
 

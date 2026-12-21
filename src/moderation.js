@@ -18,6 +18,12 @@ const metadataCache = new Map();
 const botAdminNotice = new Set();
 const METADATA_TTL = 20_000;
 const MAX_PURGE = 50;
+const DISABLED_MEDIA_FEATURES = new Set([
+  'antiMedia', 'antiForward', 'antiStatus', 'antiPoll', 'antiContact', 'antiSticker', 'antiViewOnce'
+]);
+const DISABLED_MEDIA_COMMANDS = new Set([
+  'antimedia', 'antiencaminhado', 'antistatus', 'antienquete', 'anticontato', 'antifigurinha', 'antivisualizacaounica'
+]);
 const locationCooldown = new Map();
 const groupLocationThrottle = new Map();
 const blitzAlertCooldown = new Map();
@@ -522,19 +528,18 @@ async function applyWarning(socket, groupId, target, reason, config, actor = 'GO
 }
 
 function protectionCounts(features = {}) {
-  const available = Object.entries(features).filter(([key]) => !['antiMedia', 'antiForward', 'goutyAlerts'].includes(key));
+  const available = Object.entries(features).filter(([key]) => !DISABLED_MEDIA_FEATURES.has(key) && key !== 'goutyAlerts');
   return { enabled: available.filter(([, value]) => value).length, total: available.length };
 }
 
 function configSummary(config) {
   const labels = {
     antiLink: 'Bloqueio de links', antiInvite: 'Bloqueio de convites', antiFlood: 'Controle de mensagens em excesso', antiRepeat: 'Bloqueio de repetição',
-    antiWords: 'Bloqueio de palavras', antiMention: 'Limite de marcações', antiStatus: 'Bloqueio de Status no grupo e avisos de menção',
-    antiPoll: 'Bloqueio de enquetes', antiContact: 'Bloqueio de cartões de contato', antiSticker: 'Bloqueio de figurinhas',
-    antiViewOnce: 'Bloqueio de visualização única',
+    antiWords: 'Bloqueio de palavras', antiMention: 'Limite de marcações',
     welcome: 'Boas-vindas', goodbye: 'Despedida', goutyAlerts: 'Consulta GOUTY ALERTA ao receber localização'
   };
-  return Object.entries(labels).map(([key, label]) => `${config.features?.[key] ? '🟢' : '⚪'} ${label}`).join('\n');
+  const active = Object.entries(labels).map(([key, label]) => `${config.features?.[key] ? '🟢' : '⚪'} ${label}`).join('\n');
+  return `${active}\n📷 Todas as mídias, arquivos, encaminhamentos e Status: LIBERADOS`;
 }
 
 function commandMenu(prefix) {
@@ -578,11 +583,6 @@ function commandMenu(prefix) {
     `• ${prefix}anti-repeticao ligar/desligar`,
     `• ${prefix}anti-palavra ligar/desligar`,
     `• ${prefix}anti-mencao ligar/desligar`,
-    `• ${prefix}anti-status ligar/desligar — Status no grupo e avisos de menção`,
-    `• ${prefix}anti-enquete ligar/desligar`,
-    `• ${prefix}anti-contato ligar/desligar`,
-    `• ${prefix}anti-figurinha ligar/desligar`,
-    `• ${prefix}anti-visualizacaounica ligar/desligar`,
     `• ${prefix}bem-vindo ligar/desligar`,
     `• ${prefix}despedida ligar/desligar`,
     `• ${prefix}alertas ligar/desligar — consultar alertas em até 10 km quando alguém compartilhar localização`,
@@ -645,8 +645,8 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
   const botAdmin = isBotAdmin(socket, metadata);
   const responseJid = options.replyJid || groupId;
   const reply = text => socket.sendMessage(responseJid, { text }, options.replyJid ? {} : { quoted: msg });
-  if (['antimedia', 'antiencaminhado'].includes(command)) {
-    return reply('ℹ️ Esta proteção foi removida do perfil de blitz. Fotos, vídeos, localizações e mensagens encaminhadas ficam liberados para os informes do grupo.');
+  if (DISABLED_MEDIA_COMMANDS.has(command)) {
+    return reply('ℹ️ Este filtro foi removido do perfil do grupo de blitz. Fotos, vídeos, áudios, documentos, figurinhas, contatos, enquetes, localizações, mensagens de visualização única, Status e encaminhamentos ficam liberados.');
   }
   const adminOnly = new Set([
     'ban', 'banir', 'desbanir', 'unban', 'banlist', 'kick', 'expulsar', 'promover', 'rebaixar', 'abrir', 'fechar',
@@ -718,6 +718,7 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
     const feature = featureMap[option];
     const enabled = parseToggle(args[1]);
     if (!feature || enabled === null) return reply(`Uso: ${prefix}config antilink ligar ou desligar.`);
+    if (DISABLED_MEDIA_FEATURES.has(feature)) return reply('ℹ️ Todos os filtros de mídia e Status foram removidos. Nenhuma mídia ou encaminhamento será bloqueado.');
     updateGroupConfig(groupId, { features: { [feature]: enabled } });
     return reply(`✅ ${option}: ${enabled ? 'ATIVADO' : 'DESATIVADO'}.`);
   }
@@ -1154,18 +1155,23 @@ export async function handleGroupMessage(socket, msg) {
 
   // Captions and ordinary text are checked for likely traffic-enforcement
   // reports. The original message is kept; admins are tagged to verify it.
-  if (isBlitzReport(text)) {
+  // Text reports/questions about blitz are also exempt from anti-repeat and
+  // anti-flood: busy groups may share or ask about the same location repeatedly.
+  // This exemption is intentionally narrow; anti-link/invite and other enabled
+  // safety checks below still run for the very same message.
+  const isBlitzContent = isBlitzReport(text);
+  if (isBlitzContent) {
     await notifyBlitzAdmins(socket, groupId, metadata, msg, text, { ownerOnly: isBlitzQuestion(text) });
-    // Alert the team, then continue normal protections. Mentioning "blitz"
-    // must never become a way to smuggle a prohibited link into the group.
   }
 
   if (!config.active || !botAdmin) return;
-  // Photos, videos, documents and forwarded reports are normal group content.
-  // Do not let anti-repeat / anti-flood punish a stream of blitz evidence.
+  // Photos, videos, documents, forwarded reports and text about blitz are
+  // valid operational content, not spam for the anti-repeat/anti-flood rules.
   // Caption links are still checked below by anti-link / anti-invite.
   const kind = messageType(msg.message);
-  const isEvidenceOrForward = Boolean(kind) || isForwardedMessage(msg.message);
+  const isEvidenceOrForward = Boolean(kind) || isForwardedMessage(msg.message)
+    || isGroupStatusPost(msg) || isGroupStatusMention(msg.message);
+  const isProtectedBlitzConversation = isBlitzContent;
   const now = Date.now();
   const messageKey = `${groupId}:${sender}`;
   const mute = getMute(groupId, sender);
@@ -1174,53 +1180,19 @@ export async function handleGroupMessage(socket, msg) {
     return;
   }
 
-  if (config.features.antiStatus && isGroupStatusPost(msg)) {
-    await deleteMessage(socket, groupId, msg.key, { groupStatus: true });
-    await applyWarning(socket, groupId, sender, 'Publicação de Status dentro do grupo não permitida', config, 'GOUTY GUARD', metadata);
-    return;
-  }
-
-  if (config.features.antiStatus && isGroupStatusMention(msg.message)) {
-    await deleteMessage(socket, groupId, msg.key);
-    await applyWarning(socket, groupId, sender, 'Aviso de menção ao grupo em Status pessoal removido. O Status original não pode ser bloqueado pelo bot.', config, 'GOUTY GUARD', metadata);
-    return;
-  }
-
-  if (config.features.antiViewOnce && isViewOnceMessage(msg.message)) {
-    await deleteMessage(socket, groupId, msg.key);
-    await applyWarning(socket, groupId, sender, 'Mensagem de visualização única não permitida', config, 'GOUTY GUARD', metadata);
-    return;
-  }
-
-  if (config.features.antiForward && isForwardedMessage(msg.message)) {
-    await deleteMessage(socket, groupId, msg.key);
-    await applyWarning(socket, groupId, sender, 'Mensagem encaminhada não permitida', config, 'GOUTY GUARD', metadata);
-    return;
-  }
-
-  const blockedKind = (config.features.antiPoll && kind === 'enquete')
-    || (config.features.antiContact && ['contato', 'contatos'].includes(kind))
-    || (config.features.antiSticker && kind === 'figurinha');
-  if (blockedKind) {
-    await deleteMessage(socket, groupId, msg.key);
-    await applyWarning(socket, groupId, sender, `Envio de ${kind} não permitido`, config, 'GOUTY GUARD', metadata);
-    return;
-  }
-
-  if (config.features.antiMedia && kind) {
-    await deleteMessage(socket, groupId, msg.key);
-    await applyWarning(socket, groupId, sender, `Envio de ${kind} não permitido`, config, 'GOUTY GUARD', metadata);
-    return;
-  }
+  // Media/status/attachment filters do not exist in this profile: all formats
+  // pass through. Media content may still carry a text caption, which is checked
+  // only by the separate anti-link / anti-invite policy below.
 
   const mentioned = getMessageMentions(msg.message);
-  if (config.features.antiMention && mentioned.length > Math.max(1, Number(config.maxMentions || 8))) {
+  if (config.features.antiMention && !isEvidenceOrForward && !isProtectedBlitzConversation
+    && mentioned.length > Math.max(1, Number(config.maxMentions || 8))) {
     await deleteMessage(socket, groupId, msg.key);
     await applyWarning(socket, groupId, sender, `Excesso de menções (${mentioned.length})`, config, 'GOUTY GUARD', metadata);
     return;
   }
 
-  if (text && config.features.antiWords) {
+  if (text && config.features.antiWords && !isEvidenceOrForward && !isProtectedBlitzConversation) {
     const normalized = normalizeText(text);
     const found = (config.blockedWords || []).find(word => word && normalized.includes(normalizeText(word)));
     if (found) {
@@ -1250,7 +1222,7 @@ export async function handleGroupMessage(socket, msg) {
     }
   }
 
-  if (text && config.features.antiRepeat && !isEvidenceOrForward) {
+  if (text && config.features.antiRepeat && !isEvidenceOrForward && !isProtectedBlitzConversation) {
     const normalized = normalizeText(text);
     const previous = repeatedMap.get(messageKey);
     if (previous && previous.text === normalized && now - previous.at < 60_000) {
@@ -1261,7 +1233,7 @@ export async function handleGroupMessage(socket, msg) {
     repeatedMap.set(messageKey, { text: normalized, at: now });
   }
 
-  if (config.features.antiFlood && !isEvidenceOrForward) {
+  if (text && config.features.antiFlood && !isEvidenceOrForward && !isProtectedBlitzConversation) {
     const windowMs = Math.max(3, Number(config.floodWindowSeconds || 8)) * 1000;
     const times = (floodMap.get(messageKey) || []).filter(timestamp => now - timestamp < windowMs);
     times.push(now);
@@ -1354,11 +1326,11 @@ export async function performGroupAction(socket, groupId, action, payload = {}) 
   }
 
   if (action === 'setFeature') {
-    if (['antiMedia', 'antiForward'].includes(String(payload.feature))) {
-      throw new Error('Anti-mídia e anti-encaminhado foram removidos do perfil de blitz; fotos, vídeos, localizações e encaminhamentos devem permanecer liberados.');
+    if (DISABLED_MEDIA_FEATURES.has(String(payload.feature))) {
+      throw new Error('Filtros de mídia, Status e encaminhamento foram removidos: todos esses conteúdos ficam liberados.');
     }
     const allowed = new Set(['antiLink', 'antiInvite', 'antiFlood', 'antiRepeat', 'antiWords', 'antiMention',
-      'antiStatus', 'antiPoll', 'antiContact', 'antiSticker', 'antiViewOnce', 'welcome', 'goodbye']);
+      'welcome', 'goodbye']);
     if (!allowed.has(String(payload.feature))) throw new Error('Proteção desconhecida.');
     updateGroupConfig(groupId, { features: { [payload.feature]: Boolean(payload.enabled) } });
     return { ok: true };

@@ -1,3 +1,21 @@
+## 1.0.14 — Todas as mídias liberadas; sem punição por repetição de informes/perguntas de blitz
+
+- Fixados como permanentemente desligados anti-mídia, anti-encaminhado, anti-status, anti-enquete, anti-contato, anti-figurinha e anti-visualização única.
+- Fotos, vídeos, áudios, documentos, figurinhas, cartões de contato, enquetes, localizações, Status e encaminhamentos são preservados, sem exclusão nem advertência por esses filtros.
+- Configurações antigas, comandos, API e painel não conseguem reativar esses filtros. As opções removidas deixam de aparecer no menu e no painel.
+- O anti-flood passa a contar somente mensagens de texto; payloads não textuais e mensagens encaminhadas não são contados.
+- Informes e perguntas textuais relacionados a blitz continuam isentos de anti-repetição e anti-flood mesmo se repetidos em sequência.
+- Anti-link e anti-convite permanecem ativos, inclusive em legendas. Um link não autorizado em legenda pode continuar causando remoção/advertência; a mídia sem link proibido é liberada.
+- Testes ampliados para fotos, vídeos, áudios, documentos, figurinhas, contatos, enquetes, visualização única, Status e encaminhamentos, além de tentativas de reativação por configuração/command/painel.
+
+## 1.0.13 — Conversas repetidas sobre blitz sem advertência
+
+- Informes afirmativos e perguntas sobre blitz/fiscalização ficam fora das regras de anti-repetição e anti-flood, mesmo quando o mesmo membro envia várias mensagens em sequência.
+- O bot mantém as mensagens originais e não aplica advertência por repetição ou volume de mensagens relacionadas a blitz.
+- A exceção é específica ao conteúdo detectado como blitz; anti-link e anti-convite continuam funcionando normalmente, inclusive na mesma mensagem.
+- Conteúdo comum fora do tema blitz continua sujeito ao anti-repeat e anti-flood, conforme as configurações do grupo.
+- Adicionados testes de regressão para nove informes e nove perguntas repetidos sem punição, preservando o teste de flood em mensagens comuns.
+
 ## 1.0.12 — Alertas de blitz conforme o autor e o tipo de mensagem
 
 - Mensagens comuns enviadas por administradores, dono do grupo ou proprietário configurado são ignoradas pelo fluxo de alertas de blitz: não geram marcação nem consulta de localização.

@@ -30,6 +30,11 @@ const BASE_FEATURES = {
 // Explicit one-time upgrade policy: activate all security protections on groups
 // already stored by earlier releases, while preserving optional welcome/goodbye.
 const SECURITY_FEATURES = ['antiLink', 'antiInvite', 'antiFlood', 'antiRepeat'];
+// This profile is for a blitz-information group: no media, attachment,
+// forwarding, poll, contact, sticker, view-once or group-status filter may run.
+const MEDIA_RESTRICTIONS_ALWAYS_OFF = [
+  'antiMedia', 'antiForward', 'antiStatus', 'antiPoll', 'antiContact', 'antiSticker', 'antiViewOnce'
+];
 const OPTIONAL_FEATURES_DISABLED_BY_DEFAULT = [
   'antiWords', 'antiMedia', 'antiMention', 'antiStatus', 'antiPoll', 'antiContact',
   'antiSticker', 'antiForward', 'antiViewOnce'
@@ -58,10 +63,9 @@ function loadBotConfig() {
     const features = { ...BASE_FEATURES, ...(parsed.defaultFeatures || {}) };
     // Security protection defaults cannot be silently disabled by an older bot.json.
     for (const key of SECURITY_FEATURES) features[key] = true;
-    // Blitz groups must be able to exchange media and forwards. These two
-    // restrictions are intentionally unavailable in this distribution.
-    features.antiMedia = false;
-    features.antiForward = false;
+    // Blitz groups must be able to exchange all media and forwards. These
+    // filters are permanently unavailable in this distribution.
+    for (const key of MEDIA_RESTRICTIONS_ALWAYS_OFF) features[key] = false;
     for (const [key, value] of Object.entries(features)) {
       if (typeof value !== 'boolean') throw new Error(`defaultFeatures.${key} precisa ser booleano.`);
     }
@@ -184,10 +188,11 @@ export function initStore() {
           if (previousModerationDefaultsVersion < 1 || typeof group.active !== 'boolean') group.active = true;
           group.strikeAction = 'warn';
           group.features = { ...(group.features || {}) };
-          // Core protection stays on. Media/forwarding and niche filters are
-          // turned off for blitz groups so photos, videos, maps and forwards work.
+          // Core text/link protections stay on. Every media/status/forwarding
+          // filter is disabled so the group can share evidence without friction.
           for (const feature of SECURITY_FEATURES) group.features[feature] = true;
           for (const feature of OPTIONAL_FEATURES_DISABLED_BY_DEFAULT) group.features[feature] = false;
+          for (const feature of MEDIA_RESTRICTIONS_ALWAYS_OFF) group.features[feature] = false;
           if (group.features.goutyAlerts === undefined) group.features.goutyAlerts = true;
         }
       }
@@ -254,11 +259,9 @@ export function getGroupConfig(groupId) {
     allowedDomains: Array.isArray(db.groups[groupId].allowedDomains) ? db.groups[groupId].allowedDomains : [],
     allowedLinks: Array.isArray(db.groups[groupId].allowedLinks) ? db.groups[groupId].allowedLinks : []
   };
-  // This distribution is designed for blitz-information groups. Media and
-  // forwarded messages are always allowed; legacy settings cannot re-enable
-  // either restriction accidentally.
-  db.groups[groupId].features.antiMedia = false;
-  db.groups[groupId].features.antiForward = false;
+  // This distribution is designed for blitz-information groups. All media,
+  // attachment, forwarding and group-status restrictions are permanently off.
+  for (const feature of MEDIA_RESTRICTIONS_ALWAYS_OFF) db.groups[groupId].features[feature] = false;
   return db.groups[groupId];
 }
 
@@ -270,10 +273,9 @@ export function updateGroupConfig(groupId, patch) {
     features: { ...current.features, ...(patch.features || {}) },
     updatedAt: Date.now()
   };
-  // Keep the blitz-group safety policy even when an old panel or client sends
-  // an attempt to enable anti-media / anti-forwarding.
-  next.features.antiMedia = false;
-  next.features.antiForward = false;
+  // Keep the blitz-group policy even if an old panel, database or client tries
+  // to reactivate a media/status/forwarding restriction.
+  for (const feature of MEDIA_RESTRICTIONS_ALWAYS_OFF) next.features[feature] = false;
   getStore().groups[groupId] = next;
   saveStore().catch(error => console.error(`[GOUTY GUARD] Falha ao salvar grupo: ${error.message}`));
   return next;

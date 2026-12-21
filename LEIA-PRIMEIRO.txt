@@ -1,4 +1,4 @@
-GOUTY GUARD 1.0.12 — PROJETO INDEPENDENTE
+GOUTY GUARD 1.0.14 — PROJETO INDEPENDENTE
 
 Esta pasta é o código completo do bot, pronto para ser publicado no GitHub ou instalado separadamente.
 Ela é byte a byte equivalente à pasta bot-template/ desta distribuição.
@@ -29,3 +29,7 @@ IMPORTANTE:
 - O bot precisa continuar rodando no Termux para receber comandos do painel.
 - Não compartilhe .env, data/, config/agent.json, banco SQLite ou arquivos de sessão.
 - A chave GOUTY_ALERTA_API_TOKEN deve ser privada e igual a BOT_ALERTA_TOKEN no GOUTY ALERTA.
+
+POLÍTICA DE MÍDIA: nenhum tipo de mídia, Status, anexo ou encaminhamento é bloqueado. Informes e perguntas de blitz podem ser repetidos sem advertência por anti-repetição/flood.
+
+Todos os tipos de mídia, anexos, Status, enquetes, contatos, figurinhas e encaminhamentos ficam liberados. Links não autorizados em textos ou legendas continuam sujeitos ao anti-link.

@@ -1,4 +1,4 @@
-GOUTY GUARD 1.0.12 — GUIA RÁPIDO
+GOUTY GUARD 1.0.14 — GUIA RÁPIDO
 
 MENU: !menu
 ADM: !adm
@@ -38,16 +38,10 @@ PROTEÇÃO:
 !anti-repeticao ligar/desligar
 !anti-palavra ligar/desligar
 !anti-mencao ligar/desligar
-!anti-status ligar/desligar
-!anti-enquete ligar/desligar
-!anti-contato ligar/desligar
-!anti-figurinha ligar/desligar
-!anti-visualizacaounica ligar/desligar
 !bem-vindo ligar/desligar
 !despedida ligar/desligar
 !alertas ligar/desligar — buscar alertas a até 10 km quando alguém enviar localização no grupo exclusivo
 
-OBSERVAÇÃO: anti-status apaga Status publicado dentro do grupo e o aviso de menção ao grupo em Status pessoal. Não impede a publicação nem apaga o Status pessoal original.
 
 DIVULGAÇÃO DO GOUTY ALERTA (somente proprietário):
 !enviarapk — envia o APK e marca os participantes do grupo.
@@ -70,10 +64,13 @@ DICA: marque a pessoa ou informe o número completo com DDI e DDD. No grupo, com
 
 POLÍTICA DE MODERAÇÃO
 - Anti-link, anti-convite, anti-spam e anti-repetição ligados por padrão.
-- Anti-mídia e anti-encaminhado foram removidos e não podem ser reativados neste perfil. Fotos, vídeos, encaminhamentos e localizações são sempre permitidos.
+- Todos os filtros de mídia e Status foram removidos e não podem ser reativados. Fotos, vídeos, áudios, documentos, figurinhas, contatos, enquetes, visualização única, localizações e encaminhamentos são sempre permitidos.
 - Links e convites continuam bloqueados mesmo quando uma mensagem também menciona blitz; a menção apenas gera o alerta à equipe.
 - Todos os administradores e proprietário são isentos de advertências automáticas.
 - Mensagem afirmativa sobre blitz enviada por membro comum marca todos os administradores e o proprietário configurado (91981448300). Pergunta sobre blitz marca somente o proprietário. Mensagens de ADM/dono não geram alerta nem consulta de localização. Cada mensagem distinta pode gerar seu próprio alerta.
 - Localização de membro comum nunca é apagada nem gera advertência; informe sem texto marca todos os ADMs e o dono, pergunta na legenda marca somente o dono e pode consultar o GOUTY ALERTA. Localização enviada por ADM/dono não gera ação.
 - O bot apenas adverte automaticamente; nunca bane/expulsa por quantidade de avisos.
 - !banir é exclusivo do proprietário configurado.
+
+POLÍTICA DE MÍDIA
+Todos os tipos de mídia, arquivos, figurinhas, contatos, enquetes, Status e encaminhamentos são sempre liberados. Não existem comandos para bloquear esses formatos.

@@ -1,8 +1,8 @@
 {
   "name": "gouty-guard",
-  "version": "1.0.12",
+  "version": "1.0.14",
   "private": false,
-  "description": "GOUTY GUARD — moderação inteligente para grupos de blitz no WhatsApp.",
+  "description": "GOUTY GUARD — moderação segura e leve para grupos de informações de blitz no WhatsApp.",
   "type": "module",
   "engines": {
     "node": "^22.13.0 || >=23.4.0"
