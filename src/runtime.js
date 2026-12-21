@@ -77,7 +77,8 @@ console.log('             GOUTY GUARD — ADMINISTRAÇÃO DE GRUPOS');
 console.log('================================================');
 console.log(`Proprietário: ${BOT_CONFIG.ownerName}${BOT_CONFIG.ownerNumber ? ` (${BOT_CONFIG.ownerNumber})` : ' (telefone não configurado)'}`);
 console.log(`Comandos começam com: ${BOT_CONFIG.prefix}`);
-console.log('Uso: administração de grupos do WhatsApp');
+console.log(`Grupo exclusivo: ${BOT_CONFIG.targetGroupId}`);
+console.log('Uso: administração exclusiva do grupo configurado');
 console.log('Dados salvos neste aparelho: sessão, grupos e advertências (pasta ./data)');
 console.log('================================================\n');
 

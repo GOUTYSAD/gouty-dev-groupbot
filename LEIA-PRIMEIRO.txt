@@ -1,7 +1,9 @@
-GOUTY GUARD 1.0.8 — PROJETO INDEPENDENTE
+GOUTY GUARD 1.0.11 — PROJETO INDEPENDENTE
 
 Esta pasta é o código completo do bot, pronto para ser publicado no GitHub ou instalado separadamente.
 Ela é byte a byte equivalente à pasta bot-template/ desta distribuição.
+
+ESCOPO EXCLUSIVO: o bot atua somente no grupo 120363414837604154@g.us. Outros grupos são ignorados. O proprietário pode controlar este grupo pelo PV, mas não pode selecionar outros destinos.
 
 REQUISITOS:
 - Node.js 22.13 ou superior (recomendado Node 22 LTS ou superior compatível)

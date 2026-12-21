@@ -1,10 +1,16 @@
-# GOUTY GUARD 1.0.8 — Administração simples de grupos
+# GOUTY GUARD 1.0.11 — Moderação para grupos de blitz
 
-O GOUTY GUARD ajuda a organizar, proteger e administrar grupos do WhatsApp. Ele funciona no Termux, Linux ou servidor. A conta do WhatsApp fica conectada no aparelho que executa o bot. O painel GOUTY DEV é opcional.
+O GOUTY GUARD ajuda a proteger e administrar o grupo de blitz configurado. Ele funciona no Termux, Linux ou servidor. A conta do WhatsApp fica conectada no aparelho que executa o bot. O painel GOUTY DEV é opcional.
+
+**Escopo exclusivo:** esta distribuição vem travada para `120363414837604154@g.us`. Mensagens, eventos, comandos e ações em qualquer outro grupo são ignorados ou recusados. O controle privado do proprietário continua disponível, mas só pode atuar nesse mesmo grupo. O ID aparece em `config/bot.json` (`targetGroupId`) e também fica travado no código; mudar o banco de dados ou tentar selecionar outro grupo não redireciona o bot.
 
 ### Proteção padrão do grupo
 
-As proteções de segurança já vêm ativadas nos grupos, incluindo anti-link e anti-convite. O detector também reconhece domínios enviados sem `https://` ou `www`. Para apagar links, o GOUTY GUARD precisa estar como administrador. O bot aplica somente advertências automáticas, mesmo depois de vários avisos; não expulsa nem bane automaticamente. O comando `!banir @pessoa` só pode ser usado pelo proprietário configurado. Outros administradores podem administrar o grupo, mas não executar banimentos pelo comando do grupo.
+O perfil inicial é adequado a grupos de blitz: anti-link, anti-convite, anti-flood e anti-repetição ficam ligados. **Anti-mídia e anti-encaminhado foram removidos do perfil e não podem ser reativados pelo comando ou painel**: fotos, vídeos, localizações e mensagens encaminhadas ficam sempre liberados. Fotos, vídeos, documentos e mensagens encaminhadas também não são contados pelo anti-flood/anti-repetição, para não punir uma sequência de evidências de blitz. O anti-link continua analisando textos e legendas, inclusive em fotos e mensagens encaminhadas. Os filtros secundários permanecem desligados por padrão. O detector de links também reconhece domínios sem `https://` ou `www`.
+
+**Modo Dono/ADM:** todos os administradores identificados pelo WhatsApp e o proprietário configurado ficam isentos de advertências automáticas. O comando `!admins` lista a equipe reconhecida e `!modo-dono` mostra o estado da proteção. A automoderação nunca expulsa nem bane; só registra advertências em membros comuns. O comando `!banir @pessoa` continua manual e exclusivo do proprietário configurado.
+
+**Grupo de blitz:** fotos, vídeos, encaminhamentos e localizações são sempre aceitos. Localizações nunca são apagadas nem geram advertência. Quando o texto ou legenda indicar blitz, fiscalização, PRF, DETRAN, lei seca, barreira, radar, operação ou posto policial, o bot marca todos os administradores reconhecidos e o proprietário configurado que esteja no grupo, para conferência. Cada mensagem distinta pode gerar seu próprio alerta. Toda localização compartilhada também marca a equipe e, se a consulta estiver ligada, consulta o GOUTY ALERTA em até 10 km. O bot não confirma a veracidade de um informe. **A detecção é feita pelo texto/legenda: uma foto sem legenda é aceita, mas o bot não consegue saber visualmente que ela mostra uma blitz.**
 
 ## Instalação
 
@@ -48,7 +54,9 @@ Envie `!menu` no grupo para ver a lista. Os comandos abaixo são em português. 
 | O que fazer | Comando |
 |---|---|
 | Ver o menu | `!menu` |
-| Conferir quem é ADM | `!adm` |
+| Conferir seu cargo | `!adm` |
+| Listar administradores | `!admins` ou `!adms` |
+| Ver modo dono | `!modo-dono` |
 | Ver a situação do bot | `!estado` |
 | Ver informações do grupo | `!grupo` |
 | Banir uma pessoa | `!banir @pessoa` |
@@ -129,13 +137,12 @@ Use sempre as palavras **ligar** ou **desligar**:
 !anti-spam ligar
 !anti-repeticao ligar
 !anti-palavra ligar
-!anti-midia ligar
 !anti-mencao ligar
 !bem-vindo ligar
 !despedida ligar
 ```
 
-As proteções começam desligadas em cada grupo. Ative somente o que deseja usar. O bot precisa ser administrador para apagar mensagens e aplicar punições.
+O perfil do grupo já inicia ativo com anti-link, anti-convite, anti-flood e anti-repetição ligados. Anti-mídia e anti-encaminhado foram retirados e não podem ser reativados; filtros opcionais restantes começam desligados. Mídia e encaminhamentos não entram na contagem anti-flood/anti-repetição, mas links em legendas continuam sendo bloqueados. O bot precisa ser administrador para apagar links e aplicar advertências.
 
 ## Ativar ou pausar o bot no grupo
 
@@ -190,17 +197,26 @@ Os comandos em inglês da versão anterior continuam aceitos como atalhos antigo
 - `!anti-enquete ligar/desligar`: remove enquetes.
 - `!anti-contato ligar/desligar`: remove cartões de contato.
 - `!anti-figurinha ligar/desligar`: remove figurinhas.
-- `!anti-encaminhado ligar/desligar`: remove mensagens identificadas pelo WhatsApp como encaminhadas.
+- O anti-encaminhado foi retirado do perfil de blitz; mensagens encaminhadas permanecem permitidas.
 - `!anti-visualizacaounica ligar/desligar`: remove mensagens de visualização única.
 
-Todas as proteções exigem `!ativar` no grupo e que o GOUTY GUARD seja administrador. Administradores do grupo ficam isentos das punições automáticas, como nas proteções existentes.
+As proteções de exclusão exigem `!ativar` no grupo e que o GOUTY GUARD seja administrador. Administradores e proprietário são isentos de toda a automoderação. Em grupos de blitz, mídia e encaminhamentos são sempre permitidos por regra fixa; a localização é isenta de punição em qualquer configuração.
 
+
+## Modo Dono e identificação de administradores
+
+- `!adm` verifica o cargo de quem enviou a mensagem.
+- `!admins` ou `!adms` lista a equipe de administradores reconhecida pelo WhatsApp.
+- `!modo-dono` confirma que o modo de proteção está ativo.
+- Todos os administradores e o dono do grupo são ignorados pela automoderação.
+- O dono configurado no arquivo `config/bot.json` também recebe os alertas de blitz quando estiver no grupo.
+- `!banir` permanece restrito ao proprietário configurado; nenhuma quantidade de advertências gera banimento automático.
 
 ## Controle de grupos pelo PV do proprietário
 
 O proprietário configurado em `config/bot.json` pode administrar os grupos pelo próprio chat privado com o número conectado ao bot, mesmo quando o telefone do proprietário é diferente do telefone do bot. Nesta distribuição, o proprietário está configurado como `+55 91 98144-8300` (`5591981448300`). Para trocar o proprietário, edite `ownerNumber` em `config/bot.json` usando DDI + DDD + número, somente dígitos.
 
-No PV do bot, use `!menu`, `!teste-pv` (diagnóstico do controle privado), `!grupos`, `!grupo 1` para selecionar um grupo e depois envie os comandos normais, como `!abrir`, `!fechar`, `!anti-link ligar`, `!banir 55DDDNUMERO` ou `!enviarapk`. A seleção fica salva entre reinicializações. A seleção numérica também atualiza a lista automaticamente quando o processo reinicia. A identificação do proprietário considera `remoteJidAlt`, `senderPn`, campos PN/LID equivalentes e o mapeamento LID armazenado pela sessão do Baileys 7. O controle privado não exige que o proprietário seja administrador do grupo, mas o bot precisa ser administrador para executar as ações que exigem privilégios do WhatsApp. Mensagens privadas de outros números não autorizados são ignoradas.
+No PV do bot, o proprietário pode usar `!menu`, `!teste-pv` (diagnóstico do controle privado), `!grupos` ou `!grupo` para confirmar o grupo fixo e depois enviar comandos como `!abrir`, `!fechar`, `!anti-link ligar`, `!banir 55DDDNUMERO` ou `!enviarapk`. Não há seleção de outros grupos: toda ação remota é limitada a `120363414837604154@g.us`. A identificação do proprietário considera `remoteJidAlt`, `senderPn`, campos PN/LID equivalentes e o mapeamento LID armazenado pela sessão do Baileys 7. O controle privado não exige que o proprietário seja administrador do grupo, mas o bot precisa ser administrador para executar as ações que exigem privilégios do WhatsApp. Mensagens privadas de outros números não autorizados são ignoradas.
 
 ## Envio do GOUTY ALERTA
 

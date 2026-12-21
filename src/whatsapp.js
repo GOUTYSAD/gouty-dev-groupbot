@@ -3,7 +3,7 @@ import path from 'node:path';
 import pino from 'pino';
 import qrcodeTerminal from 'qrcode-terminal';
 import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState, useSqliteAuthState, migrateAuthState } from '@whiskeysockets/baileys';
-import { DATA_DIR, getStore, logEvent } from './store.js';
+import { DATA_DIR, getStore, logEvent, isTargetGroup, TARGET_GROUP_ID } from './store.js';
 import { handleGroupMessage, handleGroupParticipantsUpdate, handleGroupJoinRequest, handleOwnerPrivateMessage, getCachedGroupMetadata } from './moderation.js';
 import { classifyDisconnect, reconnectDelay, normalizePhone, isValidPhone } from './connection-policy.js';
 
@@ -204,7 +204,7 @@ class WhatsAppManager {
         };
         this.lastQr = '';
         logEvent('conexão', `WhatsApp conectado: ${this.status.phone}`, 'info');
-        console.log(`[GOUTY GUARD] WhatsApp conectado com sucesso${this.status.phone ? `: ${this.status.phone}` : ''}.`);
+        console.log(`[GOUTY GUARD] WhatsApp conectado com sucesso${this.status.phone ? `: ${this.status.phone}` : ''}. Grupo exclusivo: ${TARGET_GROUP_ID}.`);
         resolveChallenge({ kind: 'open' });
       }
 
@@ -254,6 +254,8 @@ class WhatsAppManager {
       for (const message of messages || []) {
         const remoteJid = message.key?.remoteJid || '';
         if (!remoteJid || message.key?.fromMe || remoteJid === 'status@broadcast') continue;
+        // One-group deployment: no message from another group enters moderation.
+        if (remoteJid.endsWith('@g.us') && !isTargetGroup(remoteJid)) continue;
         try {
           if (remoteJid.endsWith('@g.us')) {
             await handleGroupMessage(socket, message);
@@ -268,11 +270,13 @@ class WhatsAppManager {
     });
 
     socket.ev.on('group-participants.update', async event => {
+      if (!isTargetGroup(event?.id)) return;
       try { await handleGroupParticipantsUpdate(socket, event); }
       catch (error) { logEvent('bot', `Erro em evento de participante: ${error.message}`, 'error', { groupId: event?.id || '' }); }
     });
 
     socket.ev.on('group.join-request', async event => {
+      if (!isTargetGroup(event?.id)) return;
       try { await handleGroupJoinRequest(socket, event); }
       catch (error) { logEvent('bot', `Erro em solicitação de entrada: ${error.message}`, 'error', { groupId: event?.id || '' }); }
     });

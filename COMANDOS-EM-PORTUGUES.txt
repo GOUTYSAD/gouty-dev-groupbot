@@ -1,7 +1,9 @@
-GOUTY GUARD 1.0.8 — GUIA RÁPIDO
+GOUTY GUARD 1.0.11 — GUIA RÁPIDO
 
 MENU: !menu
 ADM: !adm
+LISTA DE ADM: !admins
+MODO DONO: !modo-dono
 SITUAÇÃO: !estado
 
 MEMBROS:
@@ -35,17 +37,15 @@ PROTEÇÃO:
 !anti-spam ligar/desligar
 !anti-repeticao ligar/desligar
 !anti-palavra ligar/desligar
-!anti-midia ligar/desligar
 !anti-mencao ligar/desligar
 !anti-status ligar/desligar
 !anti-enquete ligar/desligar
 !anti-contato ligar/desligar
 !anti-figurinha ligar/desligar
-!anti-encaminhado ligar/desligar
 !anti-visualizacaounica ligar/desligar
 !bem-vindo ligar/desligar
 !despedida ligar/desligar
-!alertas ligar/desligar — buscar alertas a até 10 km quando alguém enviar localização
+!alertas ligar/desligar — buscar alertas a até 10 km quando alguém enviar localização no grupo exclusivo
 
 OBSERVAÇÃO: anti-status apaga Status publicado dentro do grupo e o aviso de menção ao grupo em Status pessoal. Não impede a publicação nem apaga o Status pessoal original.
 
@@ -54,12 +54,12 @@ DIVULGAÇÃO DO GOUTY ALERTA (somente proprietário):
 
 CONTROLE PELO PV (somente proprietário +55 91 98144-8300):
 !menu — abrir o menu de controle privado
-!grupos — listar grupos onde o bot está
-!grupo 1 — selecionar o grupo da lista
-!grupo — ver o grupo selecionado
+!grupos — confirmar o grupo exclusivo configurado
+!grupo — ver o único grupo autorizado (ID fixo: 120363414837604154@g.us)
+!grupo 2 ou outro ID — recusado; o bot não controla outros grupos
 !teste-pv — testar o controle privado
-!sairgrupo — limpar a seleção
-Depois de selecionar, envie os comandos normais diretamente no PV do bot.
+!sairgrupo — informa que o grupo fixo não pode ser removido
+Envie os comandos normais diretamente no PV; eles sempre atuam no grupo exclusivo.
 
 BOT:
 !ativar
@@ -69,7 +69,11 @@ BOT:
 DICA: marque a pessoa ou informe o número completo com DDI e DDD. No grupo, comandos administrativos exigem ADM (o proprietário configurado é autorizado). Pelo PV, somente o proprietário configurado pode gerenciar grupos. Para ações que exigem privilégios, o GOUTY GUARD também precisa ser ADM.
 
 POLÍTICA DE MODERAÇÃO
-- Proteções de segurança ativadas por padrão.
-- Links e convites são apagados quando o bot é administrador.
+- Anti-link, anti-convite, anti-spam e anti-repetição ligados por padrão.
+- Anti-mídia e anti-encaminhado foram removidos e não podem ser reativados neste perfil. Fotos, vídeos, encaminhamentos e localizações são sempre permitidos.
+- Links e convites continuam bloqueados mesmo quando uma mensagem também menciona blitz; a menção apenas gera o alerta à equipe.
+- Todos os administradores e proprietário são isentos de advertências automáticas.
+- Informes com termos de blitz no texto/legenda são mantidos e os administradores e proprietário presente no grupo são marcados para conferir. Cada informe distinto gera seu próprio alerta.
+- Localização nunca é apagada nem gera advertência; o bot também marca a equipe e pode consultar o GOUTY ALERTA.
 - O bot apenas adverte automaticamente; nunca bane/expulsa por quantidade de avisos.
 - !banir é exclusivo do proprietário configurado.

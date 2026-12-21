@@ -7,7 +7,8 @@ export function configureGoutyAlertaClient(client) { const previous = alertaClie
 import {
   BOT_CONFIG, getStore, getGroupConfig, updateGroupConfig, logEvent,
   addStrike, getStrikes, clearStrikes, addBan, removeBan, getBans,
-  isBanned, setMute, removeMute, getMute, getMutes, getOwnerSelectedGroup, setOwnerSelectedGroup
+  isBanned, setMute, removeMute, getMute, getMutes, getOwnerSelectedGroup, setOwnerSelectedGroup,
+  TARGET_GROUP_ID, isTargetGroup, isAllowedGroup
 } from './store.js';
 
 const floodMap = new Map();
@@ -19,12 +20,12 @@ const METADATA_TTL = 20_000;
 const MAX_PURGE = 50;
 const locationCooldown = new Map();
 const groupLocationThrottle = new Map();
+const blitzAlertCooldown = new Map();
 const LOCATION_REPEAT_MS = 120_000;
 const LOCATION_MOVE_METERS = 250;
 const LOCATION_GROUP_MIN_MS = 2_500;
 const BOT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GOUTY_ALERTA_APK = path.join(BOT_ROOT, 'media', 'GOUTY-ALERTA-1.0.32.apk');
-const ownerGroupCatalog = new Map();
 
 const digits = value => String(value || '').replace(/\D/g, '');
 const bareJid = jid => String(jid || '').split('@')[0].split(':')[0];
@@ -214,13 +215,30 @@ function matchesOwner(jid, metadata) {
   return Boolean(member && isConfiguredOwnerIdentity(member));
 }
 
+function isGroupOwnerParticipant(participant, metadata) {
+  if (!participant || !metadata) return false;
+  return [metadata.owner, metadata.ownerPn].filter(Boolean).some(owner => sameParticipant(participant, owner));
+}
+
+function isGroupAdminParticipant(participant, metadata) {
+  return isAdminParticipant(participant) || isGroupOwnerParticipant(participant, metadata);
+}
+
+function groupAdmins(metadata) {
+  return (metadata?.participants || []).filter(participant => isGroupAdminParticipant(participant, metadata));
+}
+
+function isProtectedAdmin(participant, metadata) {
+  return isGroupAdminParticipant(participant, metadata) || matchesOwner(participant, metadata);
+}
+
 function isBotAdmin(socket, metadata) {
   const botCandidates = [socket?.user?.id, socket?.user?.lid, socket?.user?.phoneNumber].filter(Boolean);
-  return isAdminParticipant(findParticipant(metadata, botCandidates));
+  return isGroupAdminParticipant(findParticipant(metadata, botCandidates), metadata);
 }
 
 function isAuthorized(socket, metadata, sender) {
-  return matchesOwner(sender, metadata) || isAdminParticipant(findParticipant(metadata, sender));
+  return matchesOwner(sender, metadata) || isGroupAdminParticipant(findParticipant(metadata, sender), metadata);
 }
 
 async function getMetadata(socket, groupId, force = false) {
@@ -288,6 +306,70 @@ function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/
 
 function normalizeText(value) {
   return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ').trim();
+}
+
+function isBlitzReport(value) {
+  const text = normalizeText(value);
+  if (!text) return false;
+  return /\bblitz(?:es)?\b|\bbarreira(?:\s+policial)?\b|\bfiscalizacao(?:\s+(?:de\s+)?(?:transito|veicular))?\b|\bponto\s+de\s+fiscalizacao\b|\boperacao\s+(?:policial|rodoviaria|de\s+transito|(?:da\s+)?prf)\b|\bprf\b|\bdetran\b|\blei\s+seca\b|\bpolicia\s+rodoviaria\b|\bpoliciamento\s+rodoviario\b|\bradar(?:\s+movel)?\b|\bposto\s+(?:(?:da\s+)?prf|policial)\b|\bguarda\s+municipal\s+na\s+(?:avenida|via|rodovia)\b/.test(text);
+}
+
+function mentionJidForParticipant(participant) {
+  const raw = participant?.id || participant?.jid || participant?.lid || participant?.phoneNumber;
+  if (!raw) return null;
+  const value = String(raw).trim();
+  if (value.includes('@')) return value;
+  const number = digits(value);
+  return number ? `${number}@s.whatsapp.net` : null;
+}
+
+function blitzAdminRecipients(metadata) {
+  const admins = groupAdmins(metadata);
+  const configuredOwners = (metadata?.participants || []).filter(isConfiguredOwnerIdentity);
+  const candidates = [...admins, ...configuredOwners];
+  const seen = new Set();
+  return candidates.map(mentionJidForParticipant)
+    .filter(Boolean)
+    .filter(jid => {
+      const key = normalizeJid(jid);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+async function notifyBlitzAdmins(socket, groupId, metadata, msg, detail) {
+  const now = Date.now();
+  // Deduplicate retries of the same WhatsApp message, but never suppress a
+  // different report from the same or another member in a busy blitz group.
+  const messageId = String(msg?.key?.id || '');
+  const alertKey = messageId ? `${groupId}:${messageId}` : '';
+  if (alertKey && blitzAlertCooldown.has(alertKey)) return false;
+  const recipients = blitzAdminRecipients(metadata);
+  const text = String(detail || '').trim().slice(0, 300);
+  const mentionTokens = recipients.map(jid => `@${bareJid(jid)}`).join(' ');
+  const message = [
+    '🚨 *POSSÍVEL INFORME DE BLITZ*',
+    'Uma mensagem/localização relacionada a fiscalização ou blitz foi compartilhada.',
+    text ? `📌 Informação: ${text}` : '',
+    recipients.length ? `🛡️ Verificação da equipe: ${mentionTokens}\nADM/dono: confiram antes de confirmar ou repassar.` : '⚠️ Não consegui identificar os administradores para marcar. Confiram a lista de ADM com !admins.',
+    '_O GOUTY GUARD apenas sinaliza para conferência; não confirma que a blitz existe._'
+  ].filter(Boolean).join('\n');
+  try {
+    await socket.sendMessage(groupId, { text: message, ...(recipients.length ? { mentions: recipients } : {}) }, msg ? { quoted: msg } : {});
+    if (alertKey) {
+      blitzAlertCooldown.set(alertKey, now);
+      if (blitzAlertCooldown.size > 2000) {
+        const oldest = [...blitzAlertCooldown.keys()].slice(0, blitzAlertCooldown.size - 1500);
+        for (const key of oldest) blitzAlertCooldown.delete(key);
+      }
+    }
+    logEvent('informe-blitz', 'Possível informe de blitz encaminhado aos administradores para verificação.', 'info', { groupId });
+    return true;
+  } catch (error) {
+    logEvent('informe-blitz', `Não foi possível marcar os administradores: ${error.message}`, 'warning', { groupId });
+    return false;
+  }
 }
 
 function parseToggle(value) {
@@ -365,9 +447,8 @@ function assertActionResult(result, actionLabel) {
 function isProtectedTarget(target, metadata, socket) {
   const member = findParticipant(metadata, target);
   if (!member) return { ok: false, reason: 'Participante não encontrado neste grupo.' };
-  if (matchesOwner(target, metadata)) return { ok: false, reason: 'O proprietário configurado do GOUTY está protegido.' };
-  if (sameParticipant(member, socket.user?.id || '')) return { ok: false, reason: 'O bot não pode executar ações contra a própria conta.' };
-  if (member.admin === 'superadmin') return { ok: false, reason: 'O criador do grupo está protegido.' };
+  if (isProtectedAdmin(member, metadata)) return { ok: false, reason: 'Administradores e proprietário estão protegidos.' };
+  if (sameParticipant(member, [socket.user?.id, socket.user?.lid, socket.user?.phoneNumber].filter(Boolean))) return { ok: false, reason: 'O bot não pode executar ações contra a própria conta.' };
   return { ok: true, member };
 }
 
@@ -381,7 +462,14 @@ function getStrikesFor(groupId, participantId) {
   return [];
 }
 
-async function applyWarning(socket, groupId, target, reason, config, actor = 'GOUTY GUARD') {
+async function applyWarning(socket, groupId, target, reason, config, actor = 'GOUTY GUARD', metadata = null) {
+  // Final safety net: no automatic or manual warning may target a group admin
+  // or the configured bot owner, even if a caller forgets the role check.
+  const targetMember = metadata ? findParticipant(metadata, target) : null;
+  if (matchesOwner(target, metadata) || isGroupAdminParticipant(targetMember, metadata)) {
+    logEvent('moderação-isenta', `Advertência ignorada para administrador/proprietário: ${bareJid(target)}`, 'info', { groupId, participantId: target });
+    return 0;
+  }
   const count = addStrike(groupId, target, reason, actor);
   const username = bareJid(target);
   // Automatic moderation is warning-only. Reaching the strike threshold never
@@ -394,12 +482,17 @@ async function applyWarning(socket, groupId, target, reason, config, actor = 'GO
   return count;
 }
 
+function protectionCounts(features = {}) {
+  const available = Object.entries(features).filter(([key]) => !['antiMedia', 'antiForward', 'goutyAlerts'].includes(key));
+  return { enabled: available.filter(([, value]) => value).length, total: available.length };
+}
+
 function configSummary(config) {
   const labels = {
     antiLink: 'Bloqueio de links', antiInvite: 'Bloqueio de convites', antiFlood: 'Controle de mensagens em excesso', antiRepeat: 'Bloqueio de repetição',
-    antiWords: 'Bloqueio de palavras', antiMedia: 'Bloqueio de mídias', antiMention: 'Limite de marcações', antiStatus: 'Bloqueio de Status no grupo e avisos de menção',
+    antiWords: 'Bloqueio de palavras', antiMention: 'Limite de marcações', antiStatus: 'Bloqueio de Status no grupo e avisos de menção',
     antiPoll: 'Bloqueio de enquetes', antiContact: 'Bloqueio de cartões de contato', antiSticker: 'Bloqueio de figurinhas',
-    antiForward: 'Bloqueio de mensagens encaminhadas', antiViewOnce: 'Bloqueio de visualização única',
+    antiViewOnce: 'Bloqueio de visualização única',
     welcome: 'Boas-vindas', goodbye: 'Despedida', goutyAlerts: 'Consulta GOUTY ALERTA ao receber localização'
   };
   return Object.entries(labels).map(([key, label]) => `${config.features?.[key] ? '🟢' : '⚪'} ${label}`).join('\n');
@@ -413,7 +506,9 @@ function commandMenu(prefix) {
     '',
     '*ATALHOS*',
     `• ${prefix}menu — ver este menu`,
-    `• ${prefix}adm — conferir quem é ADM`,
+    `• ${prefix}adm — conferir se você é ADM`,
+    `• ${prefix}admins — listar todos os administradores`,
+    `• ${prefix}modo-dono — ver proteção de dono/ADM`,
     `• ${prefix}estado — situação do bot`,
     `• ${prefix}grupo — informações do grupo`,
     '',
@@ -443,13 +538,11 @@ function commandMenu(prefix) {
     `• ${prefix}anti-spam ligar/desligar`,
     `• ${prefix}anti-repeticao ligar/desligar`,
     `• ${prefix}anti-palavra ligar/desligar`,
-    `• ${prefix}anti-midia ligar/desligar`,
     `• ${prefix}anti-mencao ligar/desligar`,
     `• ${prefix}anti-status ligar/desligar — Status no grupo e avisos de menção`,
     `• ${prefix}anti-enquete ligar/desligar`,
     `• ${prefix}anti-contato ligar/desligar`,
     `• ${prefix}anti-figurinha ligar/desligar`,
-    `• ${prefix}anti-encaminhado ligar/desligar`,
     `• ${prefix}anti-visualizacaounica ligar/desligar`,
     `• ${prefix}bem-vindo ligar/desligar`,
     `• ${prefix}despedida ligar/desligar`,
@@ -460,7 +553,7 @@ function commandMenu(prefix) {
     `• ${prefix}config — ver configurações`,
     '',
     '_Use a marcação ou responda à mensagem do membro. Quem envia precisa ser ADM. Para ações no grupo, o GOUTY GUARD também precisa ser ADM._',
-    '_O GOUTY GUARD apenas adverte automaticamente. Somente o proprietário pode usar !banir._',
+    '_ADM e proprietário são isentos da moderação automática. O GOUTY GUARD apenas adverte membros; somente o proprietário configurado pode usar !banir._',
     '_Nas proteções, use sempre: ligar ou desligar._'
   ].join('\n');
 }
@@ -473,7 +566,8 @@ const COMMAND_ALIASES = Object.freeze({
   zeraravisos: 'zeraradv', limparavisos: 'zeraradv',
   convite: 'link', novolink: 'revogarlink', 'novo-link': 'revogarlink',
   'definir-regras': 'regras-set', definirregras: 'regras-set',
-  desc: 'descricao', grupo: 'info', estado: 'status', veradmins: 'admins', administradores: 'admins', teste: 'ping',
+  desc: 'descricao', grupo: 'info', estado: 'status', veradmins: 'admins', administradores: 'admins', adms: 'admins', listaradmins: 'admins', 'lista-adm': 'admins', teste: 'ping',
+  'modo-dono': 'mododono', donomodo: 'mododono',
   todos: 'marcar', marcar: 'marcar',
   ativar: 'ativarbot', pausar: 'desativarbot', iniciar: 'ativarbot', parar: 'desativarbot',
   'anti-link': 'antilink', 'anti-convite': 'anticonvite',
@@ -506,11 +600,15 @@ function canonicalCommand(raw) {
 }
 
 async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata, config, command, args, fullText, options = {}) {
+  if (!isAllowedGroup(groupId)) throw new Error(`Este bot atua exclusivamente no grupo ${TARGET_GROUP_ID}.`);
   const prefix = getStore().settings.prefix || BOT_CONFIG.prefix;
   const authorized = isAuthorized(socket, metadata, senderIdentity);
   const botAdmin = isBotAdmin(socket, metadata);
   const responseJid = options.replyJid || groupId;
   const reply = text => socket.sendMessage(responseJid, { text }, options.replyJid ? {} : { quoted: msg });
+  if (['antimedia', 'antiencaminhado'].includes(command)) {
+    return reply('ℹ️ Esta proteção foi removida do perfil de blitz. Fotos, vídeos, localizações e mensagens encaminhadas ficam liberados para os informes do grupo.');
+  }
   const adminOnly = new Set([
     'ban', 'banir', 'desbanir', 'unban', 'banlist', 'kick', 'expulsar', 'promover', 'rebaixar', 'abrir', 'fechar',
     'trancar', 'destrancar', 'marcar', 'advertir', 'warn', 'avisos', 'warnings', 'zeraradv', 'resetar', 'mute', 'silenciar',
@@ -534,15 +632,18 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
 
   if (['menu', 'ajuda', 'help'].includes(command)) return reply(commandMenu(prefix));
   if (command === 'ping') return reply('🏓 GOUTY GUARD funcionando.');
+  if (command === 'mododono' || command === 'dono') {
+    const admins = groupAdmins(metadata);
+    return reply(`👑 *MODO DONO / ADMINISTRADORES*\nStatus: ✅ ATIVO\nAdministradores reconhecidos: ${admins.length}\nProteção automática: ADM e proprietário não recebem advertência nem têm mensagens moderadas.\nBanimento automático: DESATIVADO.\n!banir: exclusivo do proprietário configurado.\n\nUse !admins para ver quem o WhatsApp identifica como administrador.`);
+  }
   if (command === 'admcheck') {
     const member = findParticipant(metadata, senderIdentity);
-    const senderAdmin = matchesOwner(senderIdentity, metadata) || isAdminParticipant(member);
+    const senderAdmin = matchesOwner(senderIdentity, metadata) || isGroupAdminParticipant(member, metadata);
     const senderLabel = member ? `@${bareJid(member.id || member.jid || member.lid || sender)}` : 'não identificado';
     return reply(`🔎 *VERIFICAÇÃO DE ADMINISTRADOR*\nVocê: ${senderAdmin ? '✅ ADMINISTRADOR' : '❌ NÃO reconhecido como ADM'}\nGOUTY GUARD: ${botAdmin ? '✅ ADMINISTRADOR' : '❌ NÃO é administrador'}\nParticipante: ${senderLabel}\n\nSe você acabou de receber ADM, envie o comando novamente em alguns segundos.`);
   }
   if (['status', 'statusbot'].includes(command)) {
-    const enabled = Object.entries(config.features || {}).filter(([key, value]) => key !== 'goutyAlerts' && value).length;
-    const total = Object.keys(config.features || {}).filter(key => key !== 'goutyAlerts').length;
+    const { enabled, total } = protectionCounts(config.features);
     return reply(`╭━━〔 *GOUTY GUARD* 〕━━╮\n│ Grupo: ${metadata.subject || 'Sem nome'}\n│ Gerenciamento: ${config.active ? 'ATIVO' : 'PAUSADO'}\n│ Bot é ADM: ${botAdmin ? 'SIM' : 'NÃO'}\n│ Proteções: ${enabled}/${total}\n│ Membros: ${(metadata.participants || []).length}\n╰━━━━━━━━━━━━━━━━━━━━╯`);
   }
   if (command === 'alertas') {
@@ -560,7 +661,7 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
   if (command === 'ativarbot') {
     if (!botAdmin) return reply('⚠️ Primeiro promova o GOUTY GUARD a administrador deste grupo.');
     updateGroupConfig(groupId, { active: true, botIsAdmin: true });
-    return reply('✅ GOUTY GUARD ativado. As proteções de segurança já ficam ligadas por padrão; o bot apenas adverte automaticamente.');
+    return reply('✅ GOUTY GUARD ativado. Anti-link, anti-convite, anti-flood e anti-repetição ficam ligados; mídia, encaminhamentos e filtros opcionais começam liberados. O bot apenas adverte membros comuns.');
   }
   if (command === 'desativarbot') {
     updateGroupConfig(groupId, { active: false });
@@ -570,8 +671,8 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
     const option = String(args[0] || '').toLowerCase();
     const featureMap = {
       antilink: 'antiLink', anticonvite: 'antiInvite', antiflood: 'antiFlood', antirepeticao: 'antiRepeat',
-      antipalavra: 'antiWords', antimedia: 'antiMedia', antimencao: 'antiMention', antistatus: 'antiStatus',
-      antienquete: 'antiPoll', anticontato: 'antiContact', antifigurinha: 'antiSticker', antiencaminhado: 'antiForward',
+      antipalavra: 'antiWords', antimencao: 'antiMention', antistatus: 'antiStatus',
+      antienquete: 'antiPoll', anticontato: 'antiContact', antifigurinha: 'antiSticker',
       antivisualizacaounica: 'antiViewOnce', bemvindo: 'welcome', despedida: 'goodbye'
     };
     if (!option) return reply(`⚙️ *CONFIGURAÇÃO DO GRUPO*\n\n${configSummary(config)}\n\nUse ${prefix}anti-link ligar ou desligar.\nLimite de flood: ${config.maxMessages} mensagens / ${config.floodWindowSeconds}s\nLimite de menções: ${config.maxMentions}\nAdvertências: registro contínuo (sem expulsão ou banimento automático).\nBanimento manual: exclusivo do proprietário.`);
@@ -583,15 +684,23 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
   }
 
   if (command === 'info') {
-    const admins = (metadata.participants || []).filter(isAdminParticipant).length;
-    const enabled = Object.entries(config.features || {}).filter(([key, value]) => key !== 'goutyAlerts' && value).length;
-    const total = Object.keys(config.features || {}).filter(key => key !== 'goutyAlerts').length;
+    const admins = groupAdmins(metadata).length;
+    const { enabled, total } = protectionCounts(config.features);
     return reply(`📋 *${metadata.subject || 'Grupo'}*\nParticipantes: ${(metadata.participants || []).length}\nAdministradores: ${admins}\nGOUTY GUARD: ${config.active ? 'ativo' : 'pausado'}\nProteções: ${enabled}/${total}`);
   }
   if (command === 'admins') {
-    const admins = (metadata.participants || []).filter(isAdminParticipant);
+    const admins = groupAdmins(metadata);
     if (!admins.length) return reply('Não encontrei administradores neste grupo.');
-    return socket.sendMessage(responseJid, { text: `🛡️ *ADMINISTRADORES (${admins.length})*\n${admins.map(p => `• @${bareJid(p.id || p.jid || p.lid)}`).join('\n')}`, mentions: admins.map(p => p.id || p.jid || p.lid).filter(Boolean) }, options.replyJid ? {} : { quoted: msg });
+    const labels = admins.map(p => {
+      const jid = p.id || p.jid || p.lid || p.phoneNumber;
+      const tags = [];
+      if (isGroupOwnerParticipant(p, metadata)) tags.push('dono do grupo');
+      if (isConfiguredOwnerIdentity(p)) tags.push('proprietário do GOUTY');
+      if (String(p.admin || p.role || '').toLowerCase() === 'superadmin' || p.isSuperAdmin === true) tags.push('superadministrador');
+      return `• @${bareJid(jid)}${tags.length ? ` — ${tags.join(' / ')}` : ' — administrador'}`;
+    });
+    const mentions = admins.map(mentionJidForParticipant).filter(Boolean);
+    return socket.sendMessage(responseJid, { text: `🛡️ *ADMINISTRADORES IDENTIFICADOS (${admins.length})*\n${labels.join('\n')}\n\nTodos os administradores listados estão protegidos contra advertências automáticas.`, mentions }, options.replyJid ? {} : { quoted: msg });
   }
   if (command === 'regras') return reply(`📜 *REGRAS DO GRUPO*\n\n${config.rules || 'As regras ainda não foram configuradas.'}`);
 
@@ -761,8 +870,8 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
     if (!member) return reply('Não encontrei esse participante no grupo. Confira a menção e tente novamente.');
     const safe = isProtectedTarget(target, metadata, socket);
     if (!safe.ok && !['avisos', 'warnings', 'zeraradv', 'resetar', 'unmute', 'dessilenciar'].includes(command)) return reply(`🛡️ ${safe.reason}`);
-    if (isAdminParticipant(member) && !matchesOwner(sender, metadata) && ['ban', 'banir', 'kick', 'expulsar', 'promover', 'rebaixar', 'mute', 'silenciar'].includes(command)) {
-      return reply('🛡️ Por segurança, este comando não pode ser aplicado a outro administrador.');
+    if (isProtectedAdmin(member, metadata) && ['ban', 'banir', 'kick', 'expulsar', 'promover', 'rebaixar', 'mute', 'silenciar', 'advertir', 'warn'].includes(command)) {
+      return reply('🛡️ Por segurança, este comando não pode ser aplicado a outro administrador ou proprietário.');
     }
 
     if (['ban', 'banir', 'kick', 'expulsar'].includes(command)) {
@@ -774,16 +883,16 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
       return reply(command === 'ban' || command === 'banir' ? `⛔ @${bareJid(member.id)} foi banido. Novas entradas serão recusadas.` : `✅ @${bareJid(member.id)} foi removido do grupo.`,);
     }
     if (command === 'promover' || command === 'rebaixar') {
-      if (command === 'promover' && isAdminParticipant(member)) return reply('Esse participante já é administrador.');
-      if (command === 'rebaixar' && !isAdminParticipant(member)) return reply('Esse participante não é administrador.');
+      if (command === 'promover' && isGroupAdminParticipant(member, metadata)) return reply('Esse participante já é administrador.');
+      if (command === 'rebaixar' && !isGroupAdminParticipant(member, metadata)) return reply('Esse participante não é administrador.');
       const result = await socket.groupParticipantsUpdate(groupId, [member.id], command === 'promover' ? 'promote' : 'demote');
       assertActionResult(result, command === 'promover' ? 'a promoção' : 'o rebaixamento');
       return reply(command === 'promover' ? `✅ @${bareJid(member.id)} agora é administrador.` : `✅ @${bareJid(member.id)} foi rebaixado.`,);
     }
     if (command === 'advertir' || command === 'warn') {
-      if (isAdminParticipant(member) || matchesOwner(target, metadata)) return reply('Administradores estão protegidos contra advertências do bot.');
+      if (isProtectedAdmin(member, metadata)) return reply('Administradores e proprietário estão protegidos contra advertências do bot.');
       const reason = getCommandTail(fullText, command, msg.message) || 'Descumprimento das regras do grupo';
-      await applyWarning(socket, groupId, member.id, reason, config, sender);
+      await applyWarning(socket, groupId, member.id, reason, config, sender, metadata);
       return;
     }
     if (['avisos', 'warnings'].includes(command)) {
@@ -831,8 +940,8 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
 
   const featureAliases = {
     antilink: 'antiLink', anticonvite: 'antiInvite', antiflood: 'antiFlood', antirepeticao: 'antiRepeat',
-    antipalavra: 'antiWords', antimedia: 'antiMedia', antimencao: 'antiMention', antistatus: 'antiStatus',
-    antienquete: 'antiPoll', anticontato: 'antiContact', antifigurinha: 'antiSticker', antiencaminhado: 'antiForward',
+    antipalavra: 'antiWords', antimencao: 'antiMention', antistatus: 'antiStatus',
+    antienquete: 'antiPoll', anticontato: 'antiContact', antifigurinha: 'antiSticker',
     antivisualizacaounica: 'antiViewOnce', bemvindo: 'welcome', boasvindas: 'welcome', despedida: 'goodbye'
   };
   if (featureAliases[command]) {
@@ -841,9 +950,9 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
     updateGroupConfig(groupId, { features: { [featureAliases[command]]: enabled } });
     const featureNames = {
       antiLink: 'Bloqueio de links', antiInvite: 'Bloqueio de convites', antiFlood: 'Controle de mensagens em excesso',
-      antiRepeat: 'Bloqueio de repetição', antiWords: 'Bloqueio de palavras', antiMedia: 'Bloqueio de mídias',
+      antiRepeat: 'Bloqueio de repetição', antiWords: 'Bloqueio de palavras',
       antiMention: 'Limite de marcações', antiStatus: 'Bloqueio de Status', antiPoll: 'Bloqueio de enquetes',
-      antiContact: 'Bloqueio de contatos', antiSticker: 'Bloqueio de figurinhas', antiForward: 'Bloqueio de encaminhadas',
+      antiContact: 'Bloqueio de contatos', antiSticker: 'Bloqueio de figurinhas',
       antiViewOnce: 'Bloqueio de visualização única', welcome: 'Boas-vindas', goodbye: 'Despedida'
     };
     return reply(`✅ ${featureNames[featureAliases[command]]}: ${enabled ? 'LIGADO' : 'DESLIGADO'}.`);
@@ -886,6 +995,7 @@ function sweepCaches(now = Date.now()) {
   for (const [key, entry] of repeatedMap) if (now - entry.at > 10 * 60_000) repeatedMap.delete(key);
   for (const [key, entry] of locationCooldown) if (now - entry.at > 10 * 60_000) locationCooldown.delete(key);
   for (const [key, at] of groupLocationThrottle) if (now - at > 10 * 60_000) groupLocationThrottle.delete(key);
+  for (const [key, at] of blitzAlertCooldown) if (now - at > 10 * 60_000) blitzAlertCooldown.delete(key);
   for (const [key, entries] of floodMap) {
     const fresh = entries.filter(at => now - at < 2 * 60_000);
     if (fresh.length) floodMap.set(key, fresh); else floodMap.delete(key);
@@ -899,7 +1009,7 @@ function sweepCaches(now = Date.now()) {
 export async function handleGroupMessage(socket, msg) {
   sweepCaches();
   const groupId = msg.key?.remoteJid || '';
-  if (!isGroup(groupId)) return;
+  if (!isGroup(groupId) || !isAllowedGroup(groupId)) return;
   const prefix = getStore().settings.prefix || BOT_CONFIG.prefix;
   const text = getMessageText(msg.message).trim();
   const isCommandMessage = text.startsWith(prefix);
@@ -968,30 +1078,47 @@ export async function handleGroupMessage(socket, msg) {
 
   const sharedLocation = extractSharedLocation(msg.message);
   const containsLocation = Boolean(unwrap(msg.message).locationMessage || unwrap(msg.message).liveLocationMessage);
-  if (containsLocation && config.features.goutyAlerts !== false) {
-    if (!sharedLocation) {
-      await socket.sendMessage(groupId, { text: '⚠️ Não consegui ler as coordenadas desta localização. Envie a localização novamente.' }, { quoted: msg }).catch(() => {});
-      rememberMessage(groupId, msg.key);
-      return;
-    }
-    if (shouldQuerySharedLocation(groupId, sender, sharedLocation)) {
-      try {
-        const result = await alertaClient.query(sharedLocation.lat, sharedLocation.lng, 10);
-        await socket.sendMessage(groupId, { text: formatNearbyAlerts(result, 10) }, { quoted: msg });
-        logEvent('gouty-alerta', `${result.count} alerta(s) consultado(s) em raio de 10 km.`, 'info', { groupId });
-      } catch (error) {
-        logEvent('gouty-alerta', `Falha na consulta: ${error.message}`, 'warning', { groupId });
-        await socket.sendMessage(groupId, { text: '⚠️ Não consegui consultar o GOUTY ALERTA agora. Verifique a internet e tente novamente em instantes.' }, { quoted: msg }).catch(() => {});
+  if (containsLocation) {
+    // In a blitz group, sharing a location is valid content and must never be
+    // deleted or warned, regardless of the anti-media toggle.
+    await notifyBlitzAdmins(socket, groupId, metadata, msg,
+      text || 'Uma localização foi compartilhada no grupo. ADM/dono: verifiquem se é um informe de blitz.');
+    if (config.features.goutyAlerts !== false) {
+      if (!sharedLocation) {
+        await socket.sendMessage(groupId, { text: '⚠️ Não consegui ler as coordenadas desta localização. A mensagem foi mantida e nenhum aviso foi aplicado.' }, { quoted: msg }).catch(() => {});
+      } else if (shouldQuerySharedLocation(groupId, sender, sharedLocation)) {
+        try {
+          const result = await alertaClient.query(sharedLocation.lat, sharedLocation.lng, 10);
+          await socket.sendMessage(groupId, { text: formatNearbyAlerts(result, 10) }, { quoted: msg });
+          logEvent('gouty-alerta', `${result.count} alerta(s) consultado(s) em raio de 10 km.`, 'info', { groupId });
+        } catch (error) {
+          logEvent('gouty-alerta', `Falha na consulta: ${error.message}`, 'warning', { groupId });
+          await socket.sendMessage(groupId, { text: '⚠️ Não consegui consultar o GOUTY ALERTA agora. Verifique a internet e tente novamente em instantes.' }, { quoted: msg }).catch(() => {});
+        }
       }
     }
     rememberMessage(groupId, msg.key);
     return;
   }
 
+  // Captions and ordinary text are checked for likely traffic-enforcement
+  // reports. The original message is kept; admins are tagged to verify it.
+  if (isBlitzReport(text)) {
+    await notifyBlitzAdmins(socket, groupId, metadata, msg, text);
+    // Alert the team, then continue normal protections. Mentioning "blitz"
+    // must never become a way to smuggle a prohibited link into the group.
+  }
+
   if (!config.active || !botAdmin) return;
   const senderCanBypassModeration = matchesOwner(senderIdentity, metadata)
-    || senderCandidates.some(candidate => sameParticipant(candidate, socket.user?.id || socket.user?.lid || ''));
+    || isGroupAdminParticipant(senderMember, metadata)
+    || senderCandidates.some(candidate => sameParticipant(candidate, [socket?.user?.id, socket?.user?.lid, socket?.user?.phoneNumber].filter(Boolean)));
   if (senderCanBypassModeration) return;
+  // Photos, videos, documents and forwarded reports are normal group content.
+  // Do not let anti-repeat / anti-flood punish a stream of blitz evidence.
+  // Caption links are still checked below by anti-link / anti-invite.
+  const kind = messageType(msg.message);
+  const isEvidenceOrForward = Boolean(kind) || isForwardedMessage(msg.message);
   const now = Date.now();
   const messageKey = `${groupId}:${sender}`;
   const mute = getMute(groupId, sender);
@@ -1002,48 +1129,47 @@ export async function handleGroupMessage(socket, msg) {
 
   if (config.features.antiStatus && isGroupStatusPost(msg)) {
     await deleteMessage(socket, groupId, msg.key, { groupStatus: true });
-    await applyWarning(socket, groupId, sender, 'Publicação de Status dentro do grupo não permitida', config);
+    await applyWarning(socket, groupId, sender, 'Publicação de Status dentro do grupo não permitida', config, 'GOUTY GUARD', metadata);
     return;
   }
 
   if (config.features.antiStatus && isGroupStatusMention(msg.message)) {
     await deleteMessage(socket, groupId, msg.key);
-    await applyWarning(socket, groupId, sender, 'Aviso de menção ao grupo em Status pessoal removido. O Status original não pode ser bloqueado pelo bot.', config);
+    await applyWarning(socket, groupId, sender, 'Aviso de menção ao grupo em Status pessoal removido. O Status original não pode ser bloqueado pelo bot.', config, 'GOUTY GUARD', metadata);
     return;
   }
 
   if (config.features.antiViewOnce && isViewOnceMessage(msg.message)) {
     await deleteMessage(socket, groupId, msg.key);
-    await applyWarning(socket, groupId, sender, 'Mensagem de visualização única não permitida', config);
+    await applyWarning(socket, groupId, sender, 'Mensagem de visualização única não permitida', config, 'GOUTY GUARD', metadata);
     return;
   }
 
   if (config.features.antiForward && isForwardedMessage(msg.message)) {
     await deleteMessage(socket, groupId, msg.key);
-    await applyWarning(socket, groupId, sender, 'Mensagem encaminhada não permitida', config);
+    await applyWarning(socket, groupId, sender, 'Mensagem encaminhada não permitida', config, 'GOUTY GUARD', metadata);
     return;
   }
 
-  const kind = messageType(msg.message);
   const blockedKind = (config.features.antiPoll && kind === 'enquete')
     || (config.features.antiContact && ['contato', 'contatos'].includes(kind))
     || (config.features.antiSticker && kind === 'figurinha');
   if (blockedKind) {
     await deleteMessage(socket, groupId, msg.key);
-    await applyWarning(socket, groupId, sender, `Envio de ${kind} não permitido`, config);
+    await applyWarning(socket, groupId, sender, `Envio de ${kind} não permitido`, config, 'GOUTY GUARD', metadata);
     return;
   }
 
   if (config.features.antiMedia && kind) {
     await deleteMessage(socket, groupId, msg.key);
-    await applyWarning(socket, groupId, sender, `Envio de ${kind} não permitido`, config);
+    await applyWarning(socket, groupId, sender, `Envio de ${kind} não permitido`, config, 'GOUTY GUARD', metadata);
     return;
   }
 
   const mentioned = getMessageMentions(msg.message);
   if (config.features.antiMention && mentioned.length > Math.max(1, Number(config.maxMentions || 8))) {
     await deleteMessage(socket, groupId, msg.key);
-    await applyWarning(socket, groupId, sender, `Excesso de menções (${mentioned.length})`, config);
+    await applyWarning(socket, groupId, sender, `Excesso de menções (${mentioned.length})`, config, 'GOUTY GUARD', metadata);
     return;
   }
 
@@ -1052,7 +1178,7 @@ export async function handleGroupMessage(socket, msg) {
     const found = (config.blockedWords || []).find(word => word && normalized.includes(normalizeText(word)));
     if (found) {
       await deleteMessage(socket, groupId, msg.key);
-      await applyWarning(socket, groupId, sender, `Palavra bloqueada: ${found}`, config);
+      await applyWarning(socket, groupId, sender, `Palavra bloqueada: ${found}`, config, 'GOUTY GUARD', metadata);
       return;
     }
   }
@@ -1072,30 +1198,30 @@ export async function handleGroupMessage(socket, msg) {
           text: '⚠️ Detectei um link, mas não consegui apagar a mensagem. Confirme se o GOUTY GUARD continua como administrador do grupo.'
         }).catch(() => {});
       }
-      await applyWarning(socket, groupId, sender, 'Envio de link não autorizado', config);
+      await applyWarning(socket, groupId, sender, 'Envio de link não autorizado', config, 'GOUTY GUARD', metadata);
       return;
     }
   }
 
-  if (text && config.features.antiRepeat) {
+  if (text && config.features.antiRepeat && !isEvidenceOrForward) {
     const normalized = normalizeText(text);
     const previous = repeatedMap.get(messageKey);
     if (previous && previous.text === normalized && now - previous.at < 60_000) {
       await deleteMessage(socket, groupId, msg.key);
-      await applyWarning(socket, groupId, sender, 'Mensagem repetida', config);
+      await applyWarning(socket, groupId, sender, 'Mensagem repetida', config, 'GOUTY GUARD', metadata);
       return;
     }
     repeatedMap.set(messageKey, { text: normalized, at: now });
   }
 
-  if (config.features.antiFlood) {
+  if (config.features.antiFlood && !isEvidenceOrForward) {
     const windowMs = Math.max(3, Number(config.floodWindowSeconds || 8)) * 1000;
     const times = (floodMap.get(messageKey) || []).filter(timestamp => now - timestamp < windowMs);
     times.push(now);
     floodMap.set(messageKey, times);
     if (times.length > Math.max(2, Number(config.maxMessages || 6))) {
       await deleteMessage(socket, groupId, msg.key);
-      await applyWarning(socket, groupId, sender, 'Excesso de mensagens em pouco tempo (flood)', config);
+      await applyWarning(socket, groupId, sender, 'Excesso de mensagens em pouco tempo (flood)', config, 'GOUTY GUARD', metadata);
       floodMap.set(messageKey, []);
       return;
     }
@@ -1105,7 +1231,7 @@ export async function handleGroupMessage(socket, msg) {
 
 export async function handleGroupParticipantsUpdate(socket, event) {
   const groupId = event?.id || '';
-  if (!isGroup(groupId)) return;
+  if (!isGroup(groupId) || !isAllowedGroup(groupId)) return;
   metadataCache.delete(groupId);
   const botId = String(socket.user?.id || '');
   const botRemoved = (event.participants || []).some(item => sameParticipant(item, botId));
@@ -1150,7 +1276,7 @@ export async function handleGroupParticipantsUpdate(socket, event) {
 export async function handleGroupJoinRequest(socket, event) {
   const groupId = event?.id || '';
   const participant = event?.participant || '';
-  if (!isGroup(groupId) || !participant || !isBanned(groupId, participant)) return;
+  if (!isGroup(groupId) || !isAllowedGroup(groupId) || !participant || !isBanned(groupId, participant)) return;
   try {
     const result = await socket.groupRequestParticipantsUpdate(groupId, [participant], 'reject');
     assertActionResult(result, 'a recusa de pedido de entrada');
@@ -1161,6 +1287,7 @@ export async function handleGroupJoinRequest(socket, event) {
 }
 
 export async function performGroupAction(socket, groupId, action, payload = {}) {
+  if (!isAllowedGroup(groupId)) throw new Error(`Ação bloqueada: o GOUTY GUARD atua exclusivamente no grupo ${TARGET_GROUP_ID}.`);
   if (!socket) throw new Error('WhatsApp não está conectado.');
   const metadata = await getMetadata(socket, groupId, true);
   const target = payload.target ? resolveTarget({ message: {} }, [payload.target], metadata) : null;
@@ -1168,10 +1295,10 @@ export async function performGroupAction(socket, groupId, action, payload = {}) 
 
   if (action === 'warn' || action === 'clearStrikes') {
     if (!member) throw new Error('Participante não encontrado.');
-    if (matchesOwner(target, metadata) || isAdminParticipant(member)) throw new Error('Administradores e proprietário estão protegidos.');
+    if (isProtectedAdmin(member, metadata)) throw new Error('Administradores e proprietário estão protegidos.');
     if (action === 'warn') {
       const reason = String(payload.reason || 'Advertência aplicada pelo painel').slice(0, 250);
-      const count = await applyWarning(socket, groupId, member.id, reason, getGroupConfig(groupId), 'Painel GOUTY');
+      const count = await applyWarning(socket, groupId, member.id, reason, getGroupConfig(groupId), 'Painel GOUTY', metadata);
       logEvent('painel', `Advertência aplicada em ${member.id}`, 'warning', { groupId, participantId: member.id });
       return { ok: true, strikes: count };
     }
@@ -1180,8 +1307,11 @@ export async function performGroupAction(socket, groupId, action, payload = {}) 
   }
 
   if (action === 'setFeature') {
-    const allowed = new Set(['antiLink', 'antiInvite', 'antiFlood', 'antiRepeat', 'antiWords', 'antiMedia', 'antiMention',
-      'antiStatus', 'antiPoll', 'antiContact', 'antiSticker', 'antiForward', 'antiViewOnce', 'welcome', 'goodbye']);
+    if (['antiMedia', 'antiForward'].includes(String(payload.feature))) {
+      throw new Error('Anti-mídia e anti-encaminhado foram removidos do perfil de blitz; fotos, vídeos, localizações e encaminhamentos devem permanecer liberados.');
+    }
+    const allowed = new Set(['antiLink', 'antiInvite', 'antiFlood', 'antiRepeat', 'antiWords', 'antiMention',
+      'antiStatus', 'antiPoll', 'antiContact', 'antiSticker', 'antiViewOnce', 'welcome', 'goodbye']);
     if (!allowed.has(String(payload.feature))) throw new Error('Proteção desconhecida.');
     updateGroupConfig(groupId, { features: { [payload.feature]: Boolean(payload.enabled) } });
     return { ok: true };
@@ -1199,7 +1329,7 @@ export async function performGroupAction(socket, groupId, action, payload = {}) 
     if (!member) throw new Error('Participante não encontrado.');
     const safe = isProtectedTarget(target, metadata, socket);
     if (!safe.ok) throw new Error(safe.reason);
-    if (isAdminParticipant(member)) throw new Error('Não é permitido executar esta ação contra outro administrador.');
+    if (isProtectedAdmin(member, metadata)) throw new Error('Não é permitido executar esta ação contra um administrador ou proprietário.');
     if (!isBotAdmin(socket, metadata)) throw new Error('O bot precisa ser administrador para executar esta ação.');
     if (action === 'ban' || action === 'kick') {
       const result = await socket.groupParticipantsUpdate(groupId, [member.id], 'remove');
@@ -1276,18 +1406,17 @@ export async function performGroupAction(socket, groupId, action, payload = {}) 
 
 const OWNER_PRIVATE_MENU = [
   '╭━━〔 *GOUTY GUARD — CONTROLE PRIVADO* 〕━━╮',
-  '│ Gerencie seus grupos por esta conversa.',
+  '│ Controle remoto do grupo exclusivo.',
+  `│ Grupo fixo: ${TARGET_GROUP_ID}`,
   '╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯',
   '',
-  '*SELECIONAR GRUPO*',
-  '• !grupos — listar grupos conectados',
-  '• !grupos 2 — abrir a página 2 da lista',
-  '• !grupo 1 — selecionar o grupo número 1',
-  '• !grupo — ver o grupo selecionado',
-  '• !sairgrupo — limpar a seleção',
+  '*GRUPO FIXO*',
+  '• !grupo — conferir o grupo exclusivo',
+  '• !grupos — conferir acesso ao grupo exclusivo',
+  '• Não é possível selecionar ou controlar outros grupos.',
   '',
   '*ADMINISTRAÇÃO REMOTA*',
-  'Depois de selecionar um grupo, envie aqui os comandos normais:',
+  'Envie aqui os comandos normais; eles sempre serão aplicados somente ao grupo fixo:',
   '• !abrir / !fechar',
   '• !banir 55DDDNUMERO / !tirar 55DDDNUMERO',
   '• !promover 55DDDNUMERO / !rebaixar 55DDDNUMERO',
@@ -1352,18 +1481,17 @@ function getPrivateReplyJid(msg, senderCandidates) {
 }
 
 async function fetchOwnerGroups(socket) {
-  if (typeof socket.groupFetchAllParticipating !== 'function') {
-    throw new Error('Esta conexão não oferece a lista de grupos. Atualize o Baileys para a versão incluída no pacote.');
+  // Deliberately never enumerate or expose other groups from the linked account.
+  try {
+    const metadata = await getMetadata(socket, TARGET_GROUP_ID, true);
+    return [{
+      id: TARGET_GROUP_ID,
+      subject: String(metadata?.subject || 'Grupo exclusivo do GOUTY GUARD'),
+      size: Number(metadata?.size || metadata?.participants?.length || 0)
+    }];
+  } catch (error) {
+    throw new Error(`O bot precisa estar no grupo exclusivo ${TARGET_GROUP_ID}. Detalhe: ${error.message}`);
   }
-  const result = await socket.groupFetchAllParticipating();
-  return Object.entries(result || {})
-    .map(([jid, data]) => ({
-      id: data?.id || jid,
-      subject: String(data?.subject || data?.name || 'Grupo sem nome'),
-      size: Number(data?.size || data?.participants?.length || 0)
-    }))
-    .filter(group => String(group.id).endsWith('@g.us'))
-    .sort((a, b) => a.subject.localeCompare(b.subject, 'pt-BR'));
 }
 
 export async function handleOwnerPrivateMessage(socket, msg) {
@@ -1384,7 +1512,6 @@ export async function handleOwnerPrivateMessage(socket, msg) {
   const rawCommand = String(parts.shift() || '');
   const command = normalizeText(rawCommand);
   const configuredOwner = digits(getStore().settings.ownerNumber);
-  const catalogKey = configuredOwner || remoteJid;
 
   if (['menu', 'ajuda', 'help', 'painel'].includes(command)) {
     await sendPrivate(OWNER_PRIVATE_MENU);
@@ -1395,106 +1522,42 @@ export async function handleOwnerPrivateMessage(socket, msg) {
     const botIdentity = String(socket?.user?.id || socket?.user?.lid || 'não identificado');
     const knownPn = senderCandidates.find(value => String(value).endsWith('@s.whatsapp.net')) || 'não disponível';
     const selected = getOwnerSelectedGroup();
-    let selectedName = 'nenhum grupo selecionado';
+    let selectedName = 'grupo exclusivo configurado';
     if (selected) {
       try {
         const selectedMetadata = await getMetadata(socket, selected, true);
         selectedName = selectedMetadata.subject || selected;
       } catch { selectedName = `${selected} (não acessível agora)`; }
     }
-    await sendPrivate(`✅ *CONTROLE PRIVADO ATIVO*\nProprietário: autorizado\nNúmero reconhecido: ${knownPn}\nIdentidade da sessão: ${botIdentity}\nGrupo selecionado: ${selectedName}\n\nUse !grupos para listar os grupos ou !grupo 1 para selecionar.`);
+    await sendPrivate(`✅ *CONTROLE PRIVADO ATIVO*\nProprietário: autorizado\nNúmero reconhecido: ${knownPn}\nIdentidade da sessão: ${botIdentity}\nGrupo exclusivo: ${selectedName}\nID fixo: ${TARGET_GROUP_ID}\n\nEste bot não controla outros grupos.`);
     return true;
   }
 
-  if (command === 'grupos') {
-    try {
-      const groups = await fetchOwnerGroups(socket);
-      ownerGroupCatalog.set(catalogKey, groups);
-      const pageSize = 25;
-      const page = Math.max(1, Math.min(1000, Number(parts[0] || 1) || 1));
-      const pages = Math.max(1, Math.ceil(groups.length / pageSize));
-      const visible = groups.slice((page - 1) * pageSize, page * pageSize);
-      if (!groups.length) {
-        await sendPrivate('📭 O GOUTY GUARD ainda não está em nenhum grupo. Adicione a conta conectada do bot ao grupo e tente novamente.');
-        return true;
-      }
-      const lines = visible.map((group, index) => {
-        const absolute = (page - 1) * pageSize + index + 1;
-        const selected = getOwnerSelectedGroup() === group.id ? ' ✅ SELECIONADO' : '';
-        return `${absolute}. *${group.subject}*${selected}\n   ${group.size || '?'} participante(s)`;
-      });
-      await sendPrivate(`📚 *GRUPOS DO GOUTY GUARD* — página ${page}/${pages}\n\n${lines.join('\n\n')}\n\nPara controlar um grupo, envie *${prefix}grupo NÚMERO*. Exemplo: *${prefix}grupo 1*.\nUse *${prefix}grupos ${Math.min(page + 1, pages)}* para a próxima página.`);
-    } catch (error) {
-      await sendPrivate(`❌ Não consegui listar os grupos: ${error.message}`);
-    }
-    return true;
-  }
-
-  if (command === 'grupo') {
-    const selection = String(parts[0] || '').trim();
-    if (!selection || ['atual', 'selecionado'].includes(normalizeText(selection))) {
-      const selected = getOwnerSelectedGroup();
-      if (!selected) {
-        await sendPrivate(`Nenhum grupo selecionado. Envie *${prefix}grupos* e depois *${prefix}grupo 1*.`);
-        return true;
-      }
-      try {
-        const metadata = await getMetadata(socket, selected, true);
-        await sendPrivate(`🎯 *GRUPO SELECIONADO*\n${metadata.subject || selected}\nID: ${selected}\nParticipantes: ${(metadata.participants || []).length}\n\nEnvie seus comandos aqui no PV.`);
-      } catch (error) {
-        await sendPrivate(`⚠️ O grupo selecionado não está mais disponível: ${error.message}\nEnvie *${prefix}grupos* para atualizar a lista.`);
-      }
-      return true;
-    }
-
-    let catalog = ownerGroupCatalog.get(catalogKey) || [];
-    // Do not require an in-memory !grupos call after a bot restart. Refresh the
-    // participating-group list on numeric selection so the PV remains usable.
-    if (/^\d+$/.test(selection)) {
-      try {
-        catalog = await fetchOwnerGroups(socket);
-        ownerGroupCatalog.set(catalogKey, catalog);
-      } catch (error) {
-        await sendPrivate(`❌ Não consegui atualizar a lista de grupos: ${error.message}`);
-        return true;
-      }
-    }
-    let selectedGroup = '';
-    if (/^\d+$/.test(selection)) {
-      selectedGroup = catalog[Number(selection) - 1]?.id || '';
-    } else if (selection.endsWith('@g.us')) {
-      selectedGroup = selection;
-    } else {
-      const matches = catalog.filter(group => normalizeText(group.subject).includes(normalizeText(selection)));
-      if (matches.length === 1) selectedGroup = matches[0].id;
-      else if (matches.length > 1) {
-        await sendPrivate(`Encontrei mais de um grupo com esse nome. Envie *${prefix}grupos* e selecione pelo número.`);
-        return true;
-      }
-    }
-    if (!selectedGroup) {
-      await sendPrivate(`Não encontrei essa opção. Atualize a lista com *${prefix}grupos* e selecione pelo número exibido.`);
+  if (command === 'grupos' || command === 'grupo') {
+    const selection = String(parts[0] || '').trim().toLowerCase();
+    if (selection && !['1', 'atual', 'selecionado', TARGET_GROUP_ID].includes(selection)) {
+      await sendPrivate(`⛔ Grupo não autorizado. O GOUTY GUARD está travado exclusivamente em:\n${TARGET_GROUP_ID}\nNenhum outro grupo pode ser selecionado.`);
       return true;
     }
     try {
-      const metadata = await getMetadata(socket, selectedGroup, true);
-      setOwnerSelectedGroup(selectedGroup);
-      await sendPrivate(`✅ Grupo selecionado: *${metadata.subject || selectedGroup}*.\nA partir de agora, os comandos enviados neste PV serão aplicados a esse grupo.`);
+      const [target] = await fetchOwnerGroups(socket);
+      setOwnerSelectedGroup(TARGET_GROUP_ID);
+      await sendPrivate(`🎯 *GRUPO EXCLUSIVO DO GOUTY GUARD*\n${target.subject}\nID: ${TARGET_GROUP_ID}\nParticipantes: ${target.size}\n\n✅ Controle remoto limitado a este grupo. Outros grupos são ignorados.`);
     } catch (error) {
-      await sendPrivate(`❌ Não consegui acessar esse grupo: ${error.message}`);
+      await sendPrivate(`⚠️ Não consegui confirmar o grupo exclusivo. ${error.message}`);
     }
     return true;
   }
 
   if (['sairgrupo', 'desselecionar', 'limpargrupo'].includes(command)) {
-    setOwnerSelectedGroup('');
-    await sendPrivate('✅ Seleção de grupo removida. Use !grupos para escolher outro.');
+    setOwnerSelectedGroup(TARGET_GROUP_ID);
+    await sendPrivate(`🔒 O grupo é fixo e não pode ser removido da configuração: ${TARGET_GROUP_ID}`);
     return true;
   }
 
-  const groupId = getOwnerSelectedGroup();
-  if (!groupId || !isGroup(groupId)) {
-    await sendPrivate(`⚠️ Primeiro escolha um grupo: envie *${prefix}grupos* e depois *${prefix}grupo 1*.`);
+  const groupId = TARGET_GROUP_ID;
+  if (!isTargetGroup(groupId)) {
+    await sendPrivate('⛔ Configuração de grupo exclusivo inválida. Nenhuma ação foi executada.');
     return true;
   }
 
@@ -1519,4 +1582,4 @@ export async function handleOwnerPrivateMessage(socket, msg) {
   }
 }
 
-export { isAdminParticipant, findParticipant, matchesOwner, isBotAdmin };
+export { isAdminParticipant, isGroupAdminParticipant, findParticipant, matchesOwner, isBotAdmin, isBlitzReport };

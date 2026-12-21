@@ -13,15 +13,15 @@ const BASE_FEATURES = {
   antiInvite: true,
   antiFlood: true,
   antiRepeat: true,
-  antiWords: true,
-  antiMedia: true,
-  antiMention: true,
-  antiStatus: true,
-  antiPoll: true,
-  antiContact: true,
-  antiSticker: true,
-  antiForward: true,
-  antiViewOnce: true,
+  antiWords: false,
+  antiMedia: false,
+  antiMention: false,
+  antiStatus: false,
+  antiPoll: false,
+  antiContact: false,
+  antiSticker: false,
+  antiForward: false,
+  antiViewOnce: false,
   welcome: false,
   goodbye: false,
   goutyAlerts: true
@@ -29,10 +29,10 @@ const BASE_FEATURES = {
 
 // Explicit one-time upgrade policy: activate all security protections on groups
 // already stored by earlier releases, while preserving optional welcome/goodbye.
-const SECURITY_FEATURES = [
-  'antiLink', 'antiInvite', 'antiFlood', 'antiRepeat', 'antiWords', 'antiMedia',
-  'antiMention', 'antiStatus', 'antiPoll', 'antiContact', 'antiSticker',
-  'antiForward', 'antiViewOnce'
+const SECURITY_FEATURES = ['antiLink', 'antiInvite', 'antiFlood', 'antiRepeat'];
+const OPTIONAL_FEATURES_DISABLED_BY_DEFAULT = [
+  'antiWords', 'antiMedia', 'antiMention', 'antiStatus', 'antiPoll', 'antiContact',
+  'antiSticker', 'antiForward', 'antiViewOnce'
 ];
 
 const FALLBACK_CONFIG = {
@@ -40,6 +40,7 @@ const FALLBACK_CONFIG = {
   product: 'GOUTY GUARD',
   ownerName: 'GOUTY GUARD',
   ownerNumber: '5591981448300',
+  targetGroupId: '120363414837604154@g.us',
   botName: 'GOUTY GUARD',
   prefix: '!',
   defaultFeatures: BASE_FEATURES,
@@ -57,10 +58,19 @@ function loadBotConfig() {
     const features = { ...BASE_FEATURES, ...(parsed.defaultFeatures || {}) };
     // Security protection defaults cannot be silently disabled by an older bot.json.
     for (const key of SECURITY_FEATURES) features[key] = true;
+    // Blitz groups must be able to exchange media and forwards. These two
+    // restrictions are intentionally unavailable in this distribution.
+    features.antiMedia = false;
+    features.antiForward = false;
     for (const [key, value] of Object.entries(features)) {
       if (typeof value !== 'boolean') throw new Error(`defaultFeatures.${key} precisa ser booleano.`);
     }
     const ownerNumber = String(parsed.ownerNumber ?? FALLBACK_CONFIG.ownerNumber).replace(/\D/g, '');
+    // Destination is compiled into this release: config/database imports cannot redirect it.
+    const targetGroupId = FALLBACK_CONFIG.targetGroupId;
+    if (parsed.targetGroupId && String(parsed.targetGroupId).trim().toLowerCase() !== targetGroupId) {
+      console.warn(`[GOUTY GUARD] targetGroupId divergente ignorado. Destino fixo: ${targetGroupId}`);
+    }
     if (ownerNumber && (ownerNumber.length < 10 || ownerNumber.length > 15)) throw new Error('Número do proprietário inválido em config/bot.json.');
     const prefix = String(parsed.prefix || '!');
     if (prefix.length < 1 || prefix.length > 3 || /\s/.test(prefix)) throw new Error('Prefixo inválido em config/bot.json.');
@@ -71,6 +81,7 @@ function loadBotConfig() {
       product: 'GOUTY GUARD',
       ownerName: String(parsed.ownerName || 'GOUTY GUARD').slice(0, 50),
       ownerNumber,
+      targetGroupId,
       botName: String(parsed.botName || 'GOUTY GUARD').slice(0, 50),
       prefix,
       defaultFeatures: features,
@@ -88,6 +99,20 @@ function loadBotConfig() {
 }
 
 export const BOT_CONFIG = loadBotConfig();
+export const TARGET_GROUP_ID = BOT_CONFIG.targetGroupId;
+
+export function isTargetGroup(groupId) {
+  return String(groupId || '').trim().toLowerCase() === TARGET_GROUP_ID;
+}
+
+// The multi-group fixtures are permitted only inside the explicit self-test
+// process. Production runtime always enforces the single configured group.
+export function isAllowedGroup(groupId) {
+  if (isTargetGroup(groupId)) return true;
+  return process.env.NODE_ENV === 'test'
+    && process.env.GOUTY_SELFTEST === '1'
+    && /^\d+@g\.us$/i.test(String(groupId || '').trim());
+}
 
 const defaultGroup = () => ({
   active: true,
@@ -108,14 +133,14 @@ const defaultGroup = () => ({
 });
 
 const defaults = () => ({
-  version: 3,
+  version: 4,
   settings: {
     ownerName: BOT_CONFIG.ownerName,
     ownerNumber: BOT_CONFIG.ownerNumber,
     botName: BOT_CONFIG.botName,
     prefix: BOT_CONFIG.prefix,
-    ownerSelectedGroup: '',
-    moderationDefaultsVersion: 1
+    ownerSelectedGroup: BOT_CONFIG.targetGroupId,
+    moderationDefaultsVersion: 2
   },
   groups: {},
   strikes: {},
@@ -145,24 +170,29 @@ export function initStore() {
       state.settings.ownerNumber = BOT_CONFIG.ownerNumber;
       state.settings.botName = BOT_CONFIG.botName;
       state.settings.prefix = BOT_CONFIG.prefix;
-      state.settings.ownerSelectedGroup = String(state.settings.ownerSelectedGroup || '');
+      // A migrated database cannot redirect the bot to another group.
+      state.settings.ownerSelectedGroup = TARGET_GROUP_ID;
       state.groups ||= {};
       state.strikes ||= {};
       state.bans ||= {};
       state.mutes ||= {};
       state.logs ||= [];
       const previousModerationDefaultsVersion = Number(loaded.settings?.moderationDefaultsVersion || 0);
-      if (previousModerationDefaultsVersion < 1) {
+      if (previousModerationDefaultsVersion < 2) {
         for (const group of Object.values(state.groups)) {
           if (!group || typeof group !== 'object') continue;
-          group.active = true;
+          if (previousModerationDefaultsVersion < 1 || typeof group.active !== 'boolean') group.active = true;
           group.strikeAction = 'warn';
           group.features = { ...(group.features || {}) };
+          // Core protection stays on. Media/forwarding and niche filters are
+          // turned off for blitz groups so photos, videos, maps and forwards work.
           for (const feature of SECURITY_FEATURES) group.features[feature] = true;
+          for (const feature of OPTIONAL_FEATURES_DISABLED_BY_DEFAULT) group.features[feature] = false;
+          if (group.features.goutyAlerts === undefined) group.features.goutyAlerts = true;
         }
       }
-      state.settings.moderationDefaultsVersion = 1;
-      state.version = 3;
+      state.settings.moderationDefaultsVersion = 2;
+      state.version = 4;
       persistSync();
     } catch (error) {
       const backup = `${DB_FILE}.invalid-${Date.now()}`;
@@ -199,13 +229,17 @@ export function saveStore() {
 
 
 export function getOwnerSelectedGroup() {
-  return String(getStore().settings.ownerSelectedGroup || '');
+  return TARGET_GROUP_ID;
 }
 
 export function setOwnerSelectedGroup(groupId) {
-  getStore().settings.ownerSelectedGroup = String(groupId || '').trim();
+  const requested = String(groupId || '').trim().toLowerCase();
+  if (requested && requested !== TARGET_GROUP_ID) {
+    throw new Error(`O GOUTY GUARD está bloqueado exclusivamente no grupo ${TARGET_GROUP_ID}.`);
+  }
+  getStore().settings.ownerSelectedGroup = TARGET_GROUP_ID;
   saveStore().catch(error => console.error(`[GOUTY GUARD] Falha ao salvar grupo selecionado: ${error.message}`));
-  return getOwnerSelectedGroup();
+  return TARGET_GROUP_ID;
 }
 
 export function getGroupConfig(groupId) {
@@ -220,6 +254,11 @@ export function getGroupConfig(groupId) {
     allowedDomains: Array.isArray(db.groups[groupId].allowedDomains) ? db.groups[groupId].allowedDomains : [],
     allowedLinks: Array.isArray(db.groups[groupId].allowedLinks) ? db.groups[groupId].allowedLinks : []
   };
+  // This distribution is designed for blitz-information groups. Media and
+  // forwarded messages are always allowed; legacy settings cannot re-enable
+  // either restriction accidentally.
+  db.groups[groupId].features.antiMedia = false;
+  db.groups[groupId].features.antiForward = false;
   return db.groups[groupId];
 }
 
@@ -231,6 +270,10 @@ export function updateGroupConfig(groupId, patch) {
     features: { ...current.features, ...(patch.features || {}) },
     updatedAt: Date.now()
   };
+  // Keep the blitz-group safety policy even when an old panel or client sends
+  // an attempt to enable anti-media / anti-forwarding.
+  next.features.antiMedia = false;
+  next.features.antiForward = false;
   getStore().groups[groupId] = next;
   saveStore().catch(error => console.error(`[GOUTY GUARD] Falha ao salvar grupo: ${error.message}`));
   return next;

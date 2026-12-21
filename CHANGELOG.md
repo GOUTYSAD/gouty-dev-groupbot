@@ -1,3 +1,37 @@
+## 1.0.11 — Escopo exclusivo de grupo
+
+- Fixa o destino do bot em `120363414837604154@g.us` (`targetGroupId` em `config/bot.json`).
+- Ignora mensagens, atualizações de participantes e pedidos de entrada de qualquer outro grupo antes de iniciar a moderação.
+- Bloqueia comandos e ações do painel quando o ID de destino não corresponde ao grupo fixo.
+- Remove a enumeração de grupos conectados no controle privado; `!grupos` e `!grupo` apenas confirmam o grupo autorizado.
+- Impede trocar ou limpar o grupo selecionado, inclusive quando a base `data/gouty.json` vem de versão anterior.
+- Mantém o controle privado do proprietário, mas limita toda ação remota ao grupo fixo.
+- Inclui teste de regressão que confirma que outro grupo não gera resposta, moderação, tratamento de eventos nem ação administrativa.
+
+## 1.0.10 — Perfil de blitz fixo, marcação individual e proteção de cargos
+- Anti-mídia e anti-encaminhado deixam de ser apenas opções desligadas: foram removidos do perfil de blitz e não podem ser religados por comando, banco antigo, painel ou API de controle.
+- Fotos, vídeos, encaminhamentos e localizações ficam sempre liberados. Localização sempre é preservada e nunca gera advertência. Fotos/vídeos/documentos e encaminhamentos também ficam fora da contagem anti-flood/anti-repetição; links em legendas continuam sujeitos ao anti-link.
+- Corrigida a exceção de ADM na automoderação, incluindo a identificação de participante por LID/PN e os campos `admin`, `superadmin`, `isAdmin`, `isSuperAdmin`, `owner` e `ownerPn` do metadata Baileys.
+- `!admins` lista administradores reconhecidos; `!modo-dono` informa a proteção do proprietário e dos administradores. O proprietário configurado e todos os ADM são isentos das punições automáticas.
+- Mensagens e legendas com termos relacionados a blitz/fiscalização geram um aviso separado com marcação visível (`@`) de todos os administradores e do proprietário configurado presente no grupo. Cada mensagem distinta gera seu próprio aviso.
+- O alerta de blitz não é uma exceção ao anti-link: se a mensagem também contiver link proibido, a equipe é avisada e o link continua sendo apagado/advertido.
+- Cada localização compartilhada também marca a equipe; a consulta de alertas públicos do GOUTY ALERTA segue opcional por grupo e limitada a 10 km.
+- A detecção de informes é textual (mensagem/legenda), não análise visual: fotos sem legenda são aceitas, mas o bot não consegue identificar sozinho o que aparece na imagem.
+- Painel GOUTY DEV 1.4.1 passa a refletir o perfil: esconde anti-mídia/anti-encaminhado e mantém advertência como única ação automática.
+- Testes ampliados para sequência de fotos/encaminhamentos sem advertência por flood/repetição, anti-link em legenda de foto, alerta de cada informe, anti-link com texto de blitz, proteção de ADM/dono via LID, e bloqueio de reativação pelo painel/API.
+
+## 1.0.9 — Modo Dono, ADM protegido e informes de blitz
+- Corrigido o motivo das advertências indevidas: a automoderação agora reconhece e isenta todos os administradores do grupo, não apenas o proprietário configurado.
+- Fortalecida a detecção de cargos com `admin`, `superadmin`, `isAdmin`, `isSuperAdmin`, LID/PN e os campos de proprietário do metadata Baileys.
+- Adicionado `!admins`/`!adms` para listar administradores e `!modo-dono` para mostrar o estado da proteção de proprietário/ADM.
+- Anti-mídia, anti-encaminhado e filtros secundários passam a ficar desligados por padrão; anti-link, anti-convite, anti-flood e anti-repetição permanecem ligados.
+- Grupos existentes recebem uma migração única de configuração (versão 2): mídia, encaminhamentos, palavras, menções, Status, enquete, contatos, figurinhas e visualização única são desligados por padrão.
+- Fotos, vídeos, mensagens encaminhadas e localizações são aceitos; localização nunca é apagada ou advertida, mesmo que anti-mídia seja ligado manualmente.
+- Mensagens e legendas com termos de blitz/fiscalização/PRF/DETRAN são preservadas e geram uma notificação para os administradores verificarem. O bot não afirma que a blitz é verdadeira.
+- Localizações compartilhadas também marcam os administradores para conferência e continuam podendo consultar o GOUTY ALERTA (raio de 10 km).
+- A política de punição continua restrita a advertências automáticas. `!banir` continua manual e exclusivo do proprietário configurado.
+- Incluídos testes para isenção de ADM, mídia e encaminhamento, localização com anti-mídia ligado, alertas de blitz e migração das proteções padrão.
+
 # GOUTY GUARD — Histórico de versões
 
 ## 1.0.8 — GOUTY GUARD: proteção padrão e advertência manual

@@ -3,16 +3,39 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+process.env.NODE_ENV = 'test';
+process.env.GOUTY_SELFTEST = '1';
 process.env.GOUTY_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'gouty-bot-v1-test-'));
 const store = await import('../src/store.js');
 const {
   initStore, getStore, getGroupConfig, updateGroupConfig, addStrike, getStrikes,
-  clearStrikes, addBan, removeBan, getBans, isBanned, setMute, removeMute, getMute
+  clearStrikes, addBan, removeBan, getBans, isBanned, setMute, removeMute, getMute,
+  TARGET_GROUP_ID, isTargetGroup
 } = store;
 const moderation = await import('../src/moderation.js');
-const { getMessageText, matchesOwner, performGroupAction, handleGroupMessage, handleOwnerPrivateMessage, handleGroupParticipantsUpdate, handleGroupJoinRequest, getCachedGroupMetadata, extractSharedLocation, configureGoutyAlertaClient } = moderation;
+const { getMessageText, matchesOwner, performGroupAction, handleGroupMessage, handleOwnerPrivateMessage, handleGroupParticipantsUpdate, handleGroupJoinRequest, getCachedGroupMetadata, extractSharedLocation, configureGoutyAlertaClient, isBlitzReport } = moderation;
 const { GoutyAlertaClient, formatNearbyAlerts } = await import('../src/gouty-alerta.js');
+// Simulate a 1.0.8 database: the one-time migration must enable core filters
+// and turn off media/forwarding and secondary filters for the blitz-group profile.
+const legacyGroupId = '120363000000000099@g.us';
+fs.mkdirSync(process.env.GOUTY_DATA_DIR, { recursive: true });
+fs.writeFileSync(path.join(process.env.GOUTY_DATA_DIR, 'gouty.json'), JSON.stringify({
+  version: 3,
+  settings: { moderationDefaultsVersion: 1, ownerSelectedGroup: legacyGroupId },
+  groups: { [legacyGroupId]: { active: false, features: { antiLink: false, antiMedia: true, antiForward: true, antiWords: true } } },
+  strikes: {}, bans: {}, mutes: {}, logs: []
+}));
 initStore();
+assert.equal(getStore().settings.ownerSelectedGroup, TARGET_GROUP_ID, 'banco antigo não consegue redirecionar o destino exclusivo');
+const migratedGroup = getGroupConfig(legacyGroupId);
+assert.equal(migratedGroup.active, false, 'migração preserva grupo que já estava pausado');
+assert.equal(migratedGroup.features.antiLink, true, 'migração mantém anti-link ligado');
+assert.equal(migratedGroup.features.antiInvite, true, 'migração ativa anti-convite');
+assert.equal(migratedGroup.features.antiFlood, true, 'migração ativa anti-flood');
+assert.equal(migratedGroup.features.antiRepeat, true, 'migração ativa anti-repetição');
+assert.equal(migratedGroup.features.antiMedia, false, 'migração desliga anti-mídia');
+assert.equal(migratedGroup.features.antiForward, false, 'migração desliga anti-encaminhado');
+assert.equal(migratedGroup.features.antiWords, false, 'migração desliga filtro de palavras');
 
 const { classifyDisconnect, reconnectDelay, normalizePhone, isValidPhone } = await import('../src/connection-policy.js');
 const reasons = { loggedOut: 401, restartRequired: 515, connectionReplaced: 440, badSession: 500, multideviceMismatch: 411, forbidden: 403 };
@@ -29,16 +52,28 @@ assert.equal(isValidPhone('abc'), false);
 
 const OWNER = '5591981448300';
 assert.equal(getStore().settings.ownerNumber, OWNER, 'proprietário é configurado na distribuição solicitada');
+assert.equal(TARGET_GROUP_ID, '120363414837604154@g.us', 'o destino exclusivo corresponde exatamente ao grupo solicitado');
+assert.equal(isTargetGroup(TARGET_GROUP_ID), true);
+assert.equal(isTargetGroup('120363000000000099@g.us'), false, 'nenhum outro grupo pertence ao escopo de produção');
 
-const groupId = '120363000000000000@g.us';
+const groupId = TARGET_GROUP_ID;
 const config = getGroupConfig(groupId);
 assert.equal(config.active, true, 'grupos já começam armados');
-assert.equal(Object.entries(config.features).filter(([key, value]) => key !== 'goutyAlerts' && value).length, 13, 'proteções de segurança começam todas ligadas');
+assert.equal(Object.entries(config.features).filter(([key, value]) => key !== 'goutyAlerts' && value).length, 4, 'somente as quatro proteções essenciais começam ligadas');
 assert.equal(config.features.antiLink, true, 'anti-link vem ligado por padrão');
+assert.equal(config.features.antiMedia, false, 'anti-mídia fica desligado por padrão');
+assert.equal(config.features.antiForward, false, 'anti-encaminhado fica desligado por padrão');
+assert.equal(config.features.antiWords, false, 'filtro de palavras fica desligado para evitar falsos positivos em informes de blitz');
+assert.equal(isBlitzReport('Blitz na avenida Independência'), true);
+assert.equal(isBlitzReport('PRF fazendo fiscalização de trânsito'), true);
+assert.equal(isBlitzReport('bom dia, pessoal'), false);
 assert.equal(config.strikeAction, 'warn', 'a configuração padrão é somente advertir');
 assert.equal(config.features.goutyAlerts, true, 'consulta de alertas por localização fica ligada por padrão');
 updateGroupConfig(groupId, { active: true, features: { antiLink: true, antiFlood: true } });
 assert.equal(getGroupConfig(groupId).features.antiLink, true);
+updateGroupConfig(groupId, { features: { antiMedia: true, antiForward: true } });
+assert.equal(getGroupConfig(groupId).features.antiMedia, false, 'anti-mídia não pode ser reativado no perfil de blitz');
+assert.equal(getGroupConfig(groupId).features.antiForward, false, 'anti-encaminhado não pode ser reativado no perfil de blitz');
 
 // Integração protegida e somente leitura com a rota exclusiva do GOUTY ALERTA.
 const alertaCalls = [];
@@ -123,6 +158,17 @@ const mockSocket = {
   groupMemberAddMode: async (...args) => actionCalls.push(['groupMemberAddMode', ...args])
 };
 
+// Explicitly verify that production scope checks reject all other groups.
+const scopeTestGroup = '120363000000000098@g.us';
+const callsBeforeScopeTest = actionCalls.length;
+process.env.GOUTY_SELFTEST = '0';
+await handleGroupMessage(mockSocket, { key: { remoteJid: scopeTestGroup, participant: `${OWNER}@s.whatsapp.net` }, message: { conversation: '!menu' } });
+await handleGroupParticipantsUpdate(mockSocket, { id: scopeTestGroup, action: 'add', participants: [target] });
+await handleGroupJoinRequest(mockSocket, { id: scopeTestGroup, participant: target });
+await assert.rejects(performGroupAction(mockSocket, scopeTestGroup, 'getInvite', {}), /exclusivamente/i);
+assert.equal(actionCalls.length, callsBeforeScopeTest, 'nenhuma mensagem/evento/ação sai ou é processada em grupo não autorizado');
+process.env.GOUTY_SELFTEST = '1';
+
 const actionGroup = '120363000000000002@g.us';
 const warning = await performGroupAction(mockSocket, actionGroup, 'warn', { target, reason: 'Teste' });
 assert.equal(warning.strikes, 1);
@@ -135,6 +181,8 @@ assert.equal(promoteCallsAfter - promoteCallsBefore, 1, 'o painel promove uma ú
 assert.equal(actionCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[1] === actionGroup && call[2][0] === target), true);
 await performGroupAction(mockSocket, actionGroup, 'setFeature', { feature: 'antiLink', enabled: true });
 assert.equal(getGroupConfig(actionGroup).features.antiLink, true);
+await assert.rejects(performGroupAction(mockSocket, actionGroup, 'setFeature', { feature: 'antiMedia', enabled: true }), /removidos do perfil de blitz/i);
+await assert.rejects(performGroupAction(mockSocket, actionGroup, 'setFeature', { feature: 'antiForward', enabled: true }), /removidos do perfil de blitz/i);
 
 const activationGroup = '120363000000000003@g.us';
 await handleGroupMessage(mockSocket, {
@@ -156,7 +204,7 @@ const privateMessage = (conversation, sender = ownerPv) => ({
   message: { conversation }
 });
 await handleOwnerPrivateMessage(mockSocket, privateMessage('!grupos'));
-assert.equal(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === ownerPv && String(call[2]?.text || '').includes('GRUPOS DO GOUTY GUARD')), true, 'o dono recebe a lista de grupos no PV');
+assert.equal(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === ownerPv && String(call[2]?.text || '').includes('GRUPO EXCLUSIVO DO GOUTY GUARD')), true, 'o dono recebe a lista de grupos no PV');
 await handleOwnerPrivateMessage(mockSocket, privateMessage('!grupo 1'));
 assert.equal(getStore().settings.ownerSelectedGroup, groupId, 'a seleção do grupo é salva');
 const closeCallsBeforePv = actionCalls.filter(call => call[0] === 'groupSettingUpdate' && call[1] === groupId && call[2] === 'announcement').length;
@@ -188,7 +236,7 @@ await handleOwnerPrivateMessage(lidPvSocket, {
   key: { remoteJid: ownerLid, fromMe: false },
   message: { conversation: '!grupos' }
 });
-assert.ok(lidPvCalls.some(call => call[0] === 'sendMessage' && call[1] === ownerPn && String(call[2]?.text || '').includes('GRUPOS DO GOUTY GUARD')), 'PV com @lid resolve o proprietário e responde no PN quando a sessão conhece o mapeamento');
+assert.ok(lidPvCalls.some(call => call[0] === 'sendMessage' && call[1] === ownerPn && String(call[2]?.text || '').includes('GRUPO EXCLUSIVO DO GOUTY GUARD')), 'PV com @lid resolve o proprietário e responde no PN quando a sessão conhece o mapeamento');
 
 // senderPn é considerado mesmo quando remoteJidAlt e o mapeamento não vêm no evento.
 const senderPnCalls = [];
@@ -204,14 +252,18 @@ const pvTestSocket = { ...mockSocket, sendMessage: async (...args) => pvTestCall
 await handleOwnerPrivateMessage(pvTestSocket, privateMessage('!teste-pv'));
 assert.ok(pvTestCalls.some(call => call[0] === 'sendMessage' && String(call[2]?.text || '').includes('CONTROLE PRIVADO ATIVO')), '!teste-pv confirma ao dono que a autorização privada está ativa');
 
-let freshGroupFetches = 0;
+let targetMetadataFetches = 0;
 const freshSelectionSocket = {
   ...mockSocket,
-  groupFetchAllParticipating: async () => { freshGroupFetches += 1; return { [groupId]: { id: groupId, subject: 'Grupo de teste', size: 4 } }; },
+  groupFetchAllParticipating: async () => { throw new Error('Não deve enumerar outros grupos'); },
+  groupMetadata: async requestedGroup => { targetMetadataFetches += 1; assert.equal(requestedGroup, TARGET_GROUP_ID); return { subject: 'Grupo exclusivo', participants: [] }; },
   sendMessage: async () => {}
 };
 await handleOwnerPrivateMessage(freshSelectionSocket, privateMessage('!grupo 1'));
-assert.equal(freshGroupFetches, 1, '!grupo N atualiza a lista de grupos antes de selecionar');
+assert.equal(targetMetadataFetches, 1, '!grupo 1 consulta somente o grupo fixo e nunca enumera outros grupos');
+const otherGroupSelectionCalls = [];
+await handleOwnerPrivateMessage({ ...freshSelectionSocket, sendMessage: async (...args) => otherGroupSelectionCalls.push(args) }, privateMessage('!grupo 120363000000000099@g.us'));
+assert.ok(otherGroupSelectionCalls.some(call => String(call[1]?.text || '').includes('Grupo não autorizado')), 'o controle privado rejeita qualquer ID diferente do grupo fixo');
 
 // A configuração da consulta de alertas não exige que o próprio bot seja ADM.
 const alertaConfigGroup = '120363000000000020@g.us';
@@ -247,13 +299,97 @@ for (let index = 0; index < linkTexts.length; index += 1) {
     message: { conversation: `Confira ${linkTexts[index]}` }
   });
 }
-for (let index = 0; index < linkTexts.length; index += 1) {
+assert.equal(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === strictLinkGroup && call[2]?.delete?.id === 'anti-link-0'), false, 'administrador não tem mensagem apagada por anti-link');
+assert.equal(getStrikes(strictLinkGroup, admin).length, 0, 'administrador não recebe advertência automática');
+updateGroupConfig(strictLinkGroup, { features: { antiMedia: true, antiForward: true } });
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: strictLinkGroup, participant: admin, id: 'admin-photo-1' },
+  message: { imageMessage: { caption: 'Foto da blitz', mimetype: 'image/jpeg' } }
+});
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: strictLinkGroup, participant: admin, id: 'admin-forward-1' },
+  message: { extendedTextMessage: { text: 'Informe encaminhado', contextInfo: { forwardingScore: 1, isForwarded: true } } }
+});
+assert.equal(getStrikes(strictLinkGroup, admin).length, 0, 'ADM não recebe advertência por mídia ou encaminhamento');
+assert.equal(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === strictLinkGroup && ['admin-photo-1','admin-forward-1'].includes(call[2]?.delete?.id)), false, 'mensagens de ADM permanecem no grupo');
+assert.equal(getGroupConfig(strictLinkGroup).features.antiMedia, false, 'tentativa de ligar anti-mídia é ignorada');
+assert.equal(getGroupConfig(strictLinkGroup).features.antiForward, false, 'tentativa de ligar anti-encaminhado é ignorada');
+for (let index = 1; index < linkTexts.length; index += 1) {
   assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === strictLinkGroup && call[2]?.delete?.id === `anti-link-${index}`), `anti-link apaga o formato de link ${index + 1}`);
 }
 assert.equal(actionCalls.filter(call => call[0] === 'groupParticipantsUpdate' && call[1] === strictLinkGroup && call[3] === 'remove').length, 0, 'mesmo com strikeAction legado ban, a automoderação nunca remove ou bane');
 assert.equal(getStrikes(strictLinkGroup, target).length, 3, 'reincidência gera apenas advertências registradas');
 
-// Other group administrators are not exempt from anti-link, but cannot ban anyone.
+// Baileys 7 can identify a participant by LID and expose the phone number as
+// an alternate field. Owner/admin protection must work for either identity.
+const lidOwner = '100000000000001@lid';
+const lidAdmin = '100000000000002@lid';
+const lidRoleGroup = '120363000000000045@g.us';
+const lidRoleSocket = {
+  ...mockSocket,
+  groupMetadata: async () => ({ subject: 'Grupo de teste LID', participants: [
+    { id: botId, phoneNumber: '5591888888888', admin: 'admin' },
+    { id: lidOwner, phoneNumber: OWNER, admin: 'admin' },
+    { id: lidAdmin, phoneNumber: '5511888888888', admin: 'admin' },
+    { id: target, phoneNumber: '5511999999999', admin: null }
+  ] })
+};
+assert.equal(matchesOwner(lidOwner, { participants: [{ id: lidOwner, phoneNumber: OWNER, admin: 'admin' }] }), true, 'o proprietário configurado é reconhecido mesmo quando a sessão usa LID');
+for (const [id, participant] of [['lid-owner-link', lidOwner], ['lid-admin-link', lidAdmin]]) {
+  await handleGroupMessage(lidRoleSocket, {
+    key: { remoteJid: lidRoleGroup, participant, id },
+    message: { conversation: 'https://site-teste.example/administrador' }
+  });
+  assert.equal(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === lidRoleGroup && call[2]?.delete?.id === id), false, 'dono/ADM identificado por LID não sofre anti-link');
+}
+assert.equal(getStrikes(lidRoleGroup, lidOwner).length, 0, 'proprietário em LID não recebe advertência');
+assert.equal(getStrikes(lidRoleGroup, lidAdmin).length, 0, 'administrador em LID não recebe advertência');
+
+// In the blitz profile, ordinary members may also send media and forwarded reports.
+// A caption with blitz context alerts the team but is not deleted or warned.
+const mediaAllowedGroup = '120363000000000043@g.us';
+updateGroupConfig(mediaAllowedGroup, { active: true, features: { antiMedia: true, antiForward: true } });
+const memberMediaWarningsBefore = getStrikes(mediaAllowedGroup, target).length;
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: mediaAllowedGroup, participant: target, id: 'member-blitz-photo' },
+  message: { imageMessage: { caption: 'Foto da blitz na avenida de teste', mimetype: 'image/jpeg' } }
+});
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: mediaAllowedGroup, participant: target, id: 'member-forwarded-report' },
+  message: { extendedTextMessage: { text: 'Informe encaminhado sobre o trânsito', contextInfo: { forwardingScore: 1, isForwarded: true } } }
+});
+assert.equal(getStrikes(mediaAllowedGroup, target).length, memberMediaWarningsBefore, 'membro comum não recebe advertência por foto nem encaminhamento no perfil de blitz');
+assert.equal(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === mediaAllowedGroup && ['member-blitz-photo','member-forwarded-report'].includes(call[2]?.delete?.id)), false, 'fotos e encaminhamentos de membro comum são preservados');
+assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === mediaAllowedGroup && String(call[2]?.text || '').includes('POSSÍVEL INFORME DE BLITZ')), 'legenda da foto da blitz marca a equipe para verificar');
+
+// A burst of blitz photos and forwarded reports is evidence sharing, not spam.
+// It must not receive warnings from anti-repeat or anti-flood.
+const rapidEvidenceGroup = '120363000000000055@g.us';
+const rapidEvidenceWarningsBefore = getStrikes(rapidEvidenceGroup, target).length;
+for (let index = 0; index < 8; index += 1) {
+  await handleGroupMessage(mockSocket, {
+    key: { remoteJid: rapidEvidenceGroup, participant: target, id: `rapid-blitz-photo-${index}` },
+    message: { imageMessage: { caption: 'Foto da blitz na avenida', mimetype: 'image/jpeg' } }
+  });
+}
+for (let index = 0; index < 8; index += 1) {
+  await handleGroupMessage(mockSocket, {
+    key: { remoteJid: rapidEvidenceGroup, participant: target, id: `rapid-forward-report-${index}` },
+    message: { extendedTextMessage: { text: 'Informe encaminhado sobre o trânsito', contextInfo: { forwardingScore: 1, isForwarded: true } } }
+  });
+}
+assert.equal(getStrikes(rapidEvidenceGroup, target).length, rapidEvidenceWarningsBefore, 'sequências de fotos e encaminhamentos não geram advertência por flood/repetição');
+assert.equal(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === rapidEvidenceGroup && call[2]?.delete && /rapid-(?:blitz-photo|forward-report)-/.test(call[2]?.delete?.id || '')), false, 'fotos e mensagens encaminhadas em sequência são mantidas');
+
+// The media exemption does not create a loophole for links in captions.
+const photoLinkGroup = '120363000000000056@g.us';
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: photoLinkGroup, participant: target, id: 'blitz-photo-with-link' },
+  message: { imageMessage: { caption: 'Foto da blitz: https://site-teste.example/aviso', mimetype: 'image/jpeg' } }
+});
+assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === photoLinkGroup && call[2]?.delete?.id === 'blitz-photo-with-link'), 'anti-link continua bloqueando URL na legenda de foto');
+
+// Administradores têm modo protegido: links, mídia e encaminhamentos não geram advertência.
 const otherAdminBanGroup = '120363000000000041@g.us';
 const removalsBeforeOtherAdmin = actionCalls.filter(call => call[0] === 'groupParticipantsUpdate' && call[1] === otherAdminBanGroup && call[3] === 'remove').length;
 await handleGroupMessage(mockSocket, {
@@ -297,6 +433,16 @@ const portugueseMenu = actionCalls.filter(call => call[0] === 'sendMessage' && c
 assert.ok(portugueseMenu.includes('!banir') && portugueseMenu.includes('!tirar') && portugueseMenu.includes('ligar/desligar'), 'menu mostra comandos em português simples');
 assert.ok(!portugueseMenu.includes('!kick') && !portugueseMenu.includes('!close'), 'menu não mostra comandos antigos em inglês');
 assert.ok(portugueseMenu.includes('!alertas ligar/desligar'), 'menu explica a consulta do GOUTY ALERTA');
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: portugueseGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { conversation: '!admins' }
+});
+assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === portugueseGroup && String(call[2]?.text || '').includes('ADMINISTRADORES IDENTIFICADOS')), '!admins lista administradores reconhecidos');
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: portugueseGroup, participant: `${OWNER}@s.whatsapp.net` },
+  message: { conversation: '!modo-dono' }
+});
+assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === portugueseGroup && String(call[2]?.text || '').includes('MODO DONO / ADMINISTRADORES')), '!modo-dono informa o modo de proteção ativo');
 
 // Proteções adicionais: status do grupo, aviso de menção a status pessoal,
 // enquetes, contatos, figurinhas, encaminhamentos e visualização única.
@@ -306,7 +452,7 @@ updateGroupConfig(extraProtectionGroup, {
   botIsAdmin: true,
   maxStrikes: 20,
   strikeAction: 'warn',
-  features: { antiStatus: true, antiPoll: true, antiContact: true, antiSticker: true, antiForward: true, antiViewOnce: true }
+  features: { antiStatus: true, antiPoll: true, antiContact: true, antiSticker: true, antiViewOnce: true }
 });
 const extraDeleteCallsBefore = actionCalls.filter(call => call[0] === 'sendMessage' && call[1] === extraProtectionGroup && call[2]?.delete).length;
 await handleGroupMessage(mockSocket, {
@@ -328,7 +474,6 @@ const protectedPayloads = [
   ['poll-1', { pollCreationMessage: { name: 'Enquete', options: [] } }, 'antiPoll'],
   ['contact-1', { contactMessage: { displayName: 'Contato', vcard: 'BEGIN:VCARD\nEND:VCARD' } }, 'antiContact'],
   ['sticker-1', { stickerMessage: { mimetype: 'image/webp' } }, 'antiSticker'],
-  ['forward-1', { extendedTextMessage: { text: 'encaminhada', contextInfo: { forwardingScore: 1, isForwarded: true } } }, 'antiForward'],
   ['viewonce-1', { viewOnceMessage: { message: { imageMessage: { mimetype: 'image/jpeg' } } } }, 'antiViewOnce']
 ];
 for (const [id, message] of protectedPayloads) {
@@ -336,7 +481,7 @@ for (const [id, message] of protectedPayloads) {
   assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === extraProtectionGroup && call[2]?.delete?.id === id), `proteção remove mensagem ${id}`);
 }
 const extraDeleteCallsAfter = actionCalls.filter(call => call[0] === 'sendMessage' && call[1] === extraProtectionGroup && call[2]?.delete).length;
-assert.equal(extraDeleteCallsAfter - extraDeleteCallsBefore, 7, 'todas as sete situações detectadas são apagadas');
+assert.equal(extraDeleteCallsAfter - extraDeleteCallsBefore, 6, 'todas as seis situações configuráveis são apagadas');
 
 const statusCommandGroup = '120363000000000031@g.us';
 await handleGroupMessage(mockSocket, {
@@ -356,7 +501,34 @@ assert.equal(getGroupConfig(alertsToggleGroup).features.goutyAlerts, false, 'ADM
 await handleGroupMessage(mockSocket, { key: { remoteJid: alertsToggleGroup, participant: `${OWNER}@s.whatsapp.net` }, message: { conversation: '!alertas ligar' } });
 assert.equal(getGroupConfig(alertsToggleGroup).features.goutyAlerts, true, 'ADM pode ligar consulta de alertas no grupo');
 
-// Uma localização compartilhada dispara a consulta sem exigir que as proteções gerais estejam ativas.
+// Informes de blitz mantêm a mensagem original e marcam os administradores.
+const blitzReportGroup = '120363000000000023@g.us';
+const blitzWarnsBefore = getStrikes(blitzReportGroup, target).length;
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: blitzReportGroup, participant: target, id: 'blitz-report-1' },
+  message: { extendedTextMessage: { text: 'Pessoal, blitz na avenida de teste, perto do posto.' } }
+});
+const blitzNotice = actionCalls.find(call => call[0] === 'sendMessage' && call[1] === blitzReportGroup && String(call[2]?.text || '').includes('POSSÍVEL INFORME DE BLITZ'));
+assert.ok(blitzNotice, 'mensagem sobre blitz gera aviso de verificação');
+assert.ok(blitzNotice[2].mentions?.includes(`${OWNER}@s.whatsapp.net`) || blitzNotice[2].mentions?.includes(admin), 'aviso marca administradores/dono do grupo');
+assert.ok(String(blitzNotice[2].text || '').includes('@'), 'aviso inclui os marcadores visíveis de ADM/dono no texto');
+assert.equal(getStrikes(blitzReportGroup, target).length, blitzWarnsBefore, 'informe de blitz não gera advertência');
+assert.equal(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === blitzReportGroup && call[2]?.delete?.id === 'blitz-report-1'), false, 'mensagem de blitz não é apagada');
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: blitzReportGroup, participant: target, id: 'blitz-report-2' },
+  message: { conversation: 'PRF fazendo fiscalização de trânsito perto da rodovia.' }
+});
+assert.equal(actionCalls.filter(call => call[0] === 'sendMessage' && call[1] === blitzReportGroup && String(call[2]?.text || '').includes('POSSÍVEL INFORME DE BLITZ')).length, 2, 'cada informe diferente gera sua própria marcação da equipe');
+
+const blitzLinkGroup = '120363000000000044@g.us';
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: blitzLinkGroup, participant: target, id: 'blitz-report-with-link' },
+  message: { conversation: 'Possível blitz neste link: https://site-teste.example/aviso' }
+});
+assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === blitzLinkGroup && String(call[2]?.text || '').includes('POSSÍVEL INFORME DE BLITZ')), 'a equipe é marcada mesmo quando o informe também contém um link');
+assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === blitzLinkGroup && call[2]?.delete?.id === 'blitz-report-with-link'), 'a detecção de blitz não cria exceção para links proibidos');
+
+// Uma localização compartilhada dispara a consulta sem ser apagada ou advertida.
 const locationGroup = '120363000000000022@g.us';
 let locationLookupCount = 0;
 const previousAlertClient = configureGoutyAlertaClient({ query: async (lat, lng, radius) => {
@@ -374,6 +546,17 @@ assert.equal(locationLookupCount, 1, 'localização compartilhada consulta o GOU
 assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === locationGroup && String(call[2]?.text || '').includes('GOUTY ALERTA')),
   'resultado da consulta é enviado ao grupo');
 configureGoutyAlertaClient(previousAlertClient);
+
+const locationMediaExemptGroup = '120363000000000024@g.us';
+updateGroupConfig(locationMediaExemptGroup, { features: { antiMedia: true, goutyAlerts: false } });
+const locationExemptWarnsBefore = getStrikes(locationMediaExemptGroup, target).length;
+const locationExemptDeletesBefore = actionCalls.filter(call => call[0] === 'sendMessage' && call[1] === locationMediaExemptGroup && call[2]?.delete).length;
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: locationMediaExemptGroup, participant: target, id: 'location-no-media-warning' },
+  message: { locationMessage: { degreesLatitude: -1.455, degreesLongitude: -48.49 } }
+});
+assert.equal(getStrikes(locationMediaExemptGroup, target).length, locationExemptWarnsBefore, 'localização nunca gera advertência, mesmo com anti-mídia ligado');
+assert.equal(actionCalls.filter(call => call[0] === 'sendMessage' && call[1] === locationMediaExemptGroup && call[2]?.delete).length, locationExemptDeletesBefore, 'localização nunca é apagada pelo anti-mídia');
 
 const groupAdminGroup = '120363000000000008@g.us';
 await handleGroupMessage(mockSocket, {
@@ -535,4 +718,4 @@ assert.ok(denialCalls.some(call => call[0] === 'sendMessage' && String(call[2]?.
 
 await store.saveStore();
 fs.rmSync(process.env.GOUTY_DATA_DIR, { recursive: true, force: true });
-console.log('TESTES APROVADOS: administração de grupos, comandos em português, localização WhatsApp, integração GOUTY ALERTA, controle remoto por PV do proprietário, autorização separada do número do bot, seleção persistente de grupos, envio de APK, menções, proteções de grupo, permissões, painel e persistência.');
+console.log('TESTES APROVADOS: administração de grupos, comandos em português, localização WhatsApp, integração GOUTY ALERTA, controle remoto por PV do proprietário, autorização separada do número do bot, destino único de grupo e controle privado, envio de APK, menções, proteções de grupo, isenção de administradores, localização sem punição, detecção de informes de blitz, permissões, painel e persistência.');
