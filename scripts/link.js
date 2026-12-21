@@ -12,7 +12,7 @@ const apiValue = valueAfter('--panel');
 const code = valueAfter('--code').replace(/\D/g, '');
 
 function fail(message) {
-  console.error(`\n[GOUTY BOT V1] ${message}\n`);
+  console.error(`\n[GOUTY GUARD] ${message}\n`);
   process.exit(1);
 }
 
@@ -38,7 +38,7 @@ try {
       code,
       label: process.env.GOUTY_DEVICE_NAME || 'Termux',
       platform: `${process.platform} ${process.arch}`,
-      version: '1.0.4'
+      version: '1.0.8'
     }),
     signal: controller.signal
   });
@@ -71,7 +71,7 @@ fs.renameSync(temporary, target);
 try { fs.chmodSync(target, 0o600); } catch {}
 
 console.log('\n==============================================');
-console.log('       GOUTY BOT V1 — TERMINAL VINCULADO');
+console.log('       GOUTY GUARD — TERMINAL VINCULADO');
 console.log('==============================================');
 console.log('Este aparelho foi vinculado ao painel admin.');
 console.log('O token foi salvo localmente, protegido por permissões do Android.');

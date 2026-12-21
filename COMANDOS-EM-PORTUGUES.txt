@@ -1,4 +1,4 @@
-GOUTY BOT V1.0.4 — GUIA RÁPIDO
+GOUTY GUARD 1.0.8 — GUIA RÁPIDO
 
 MENU: !menu
 ADM: !adm
@@ -37,13 +37,39 @@ PROTEÇÃO:
 !anti-palavra ligar/desligar
 !anti-midia ligar/desligar
 !anti-mencao ligar/desligar
+!anti-status ligar/desligar
+!anti-enquete ligar/desligar
+!anti-contato ligar/desligar
+!anti-figurinha ligar/desligar
+!anti-encaminhado ligar/desligar
+!anti-visualizacaounica ligar/desligar
 !bem-vindo ligar/desligar
 !despedida ligar/desligar
 !alertas ligar/desligar — buscar alertas a até 10 km quando alguém enviar localização
+
+OBSERVAÇÃO: anti-status apaga Status publicado dentro do grupo e o aviso de menção ao grupo em Status pessoal. Não impede a publicação nem apaga o Status pessoal original.
+
+DIVULGAÇÃO DO GOUTY ALERTA (somente proprietário):
+!enviarapk — envia o APK e marca os participantes do grupo.
+
+CONTROLE PELO PV (somente proprietário +55 91 98144-8300):
+!menu — abrir o menu de controle privado
+!grupos — listar grupos onde o bot está
+!grupo 1 — selecionar o grupo da lista
+!grupo — ver o grupo selecionado
+!teste-pv — testar o controle privado
+!sairgrupo — limpar a seleção
+Depois de selecionar, envie os comandos normais diretamente no PV do bot.
 
 BOT:
 !ativar
 !pausar
 !config
 
-DICA: marque a pessoa ou responda à mensagem dela. Quem envia comandos administrativos precisa ser ADM. Para ações de grupo, o GOUTY BOT também precisa ser ADM.
+DICA: marque a pessoa ou informe o número completo com DDI e DDD. No grupo, comandos administrativos exigem ADM (o proprietário configurado é autorizado). Pelo PV, somente o proprietário configurado pode gerenciar grupos. Para ações que exigem privilégios, o GOUTY GUARD também precisa ser ADM.
+
+POLÍTICA DE MODERAÇÃO
+- Proteções de segurança ativadas por padrão.
+- Links e convites são apagados quando o bot é administrador.
+- O bot apenas adverte automaticamente; nunca bane/expulsa por quantidade de avisos.
+- !banir é exclusivo do proprietário configurado.

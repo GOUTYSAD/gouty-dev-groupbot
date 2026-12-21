@@ -1,6 +1,6 @@
-# Referências técnicas — GOUTY BOT V1
+# Referências técnicas — GOUTY GUARD
 
-Este arquivo registra os projetos consultados para comparar arquitetura, instalação, licenças e cobertura de administração de grupos. Eles foram usados como referência de pesquisa e matriz de funcionalidades; o GOUTY BOT V1 deste pacote é uma implementação própria/adaptação sobre a estrutura GOUTY já existente. Não foram copiados arquivos inteiros desses projetos para o pacote.
+Este arquivo registra os projetos consultados para comparar arquitetura, instalação, licenças e cobertura de administração de grupos. Eles foram usados como referência de pesquisa e matriz de funcionalidades; o GOUTY GUARD deste pacote é uma implementação própria/adaptação sobre a estrutura GOUTY já existente. Não foram copiados arquivos inteiros desses projetos para o pacote.
 
 ## Projetos comparados
 
@@ -11,7 +11,7 @@ Este arquivo registra os projetos consultados para comparar arquitetura, instala
 
 ## Motor WhatsApp
 
-- **Baileys** — https://github.com/WhiskeySockets/Baileys — biblioteca não oficial que fornece conexão, eventos e métodos de gestão de grupos. O GOUTY BOT V1 usa a versão 7.2.4 fixada no `package.json`.
+- **Baileys** — https://github.com/WhiskeySockets/Baileys — biblioteca não oficial que fornece conexão, eventos e métodos de gestão de grupos. O GOUTY GUARD usa a versão 7.2.4 fixada no `package.json`.
 - **Documentação de produção** — https://baileys.wiki/docs/production/ — recomenda armazenamento transacional para sessão em produção e documenta o uso de SQLite.
 - **Documentação de instalação** — https://baileys.wiki/docs/installation/ — requisito de Node e disponibilidade de `node:sqlite` no Termux.
 
@@ -27,4 +27,4 @@ Este arquivo registra os projetos consultados para comparar arquitetura, instala
 
 ## Aviso
 
-O GOUTY BOT V1 não é afiliado à Meta/WhatsApp. Baileys é uma interface não oficial do WhatsApp Web. O funcionamento e as ações administrativas dependem das permissões, versão e disponibilidade do serviço WhatsApp na conta usada.
+O GOUTY GUARD não é afiliado à Meta/WhatsApp. Baileys é uma interface não oficial do WhatsApp Web. O funcionamento e as ações administrativas dependem das permissões, versão e disponibilidade do serviço WhatsApp na conta usada.

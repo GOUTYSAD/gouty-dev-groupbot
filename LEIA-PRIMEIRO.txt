@@ -1,7 +1,7 @@
-GOUTY BOT V1.0.4 — PROJETO INDEPENDENTE
+GOUTY GUARD 1.0.8 — PROJETO INDEPENDENTE
 
 Esta pasta é o código completo do bot, pronto para ser publicado no GitHub ou instalado separadamente.
-Ela é byte a byte equivalente à pasta 01-PAINEL-PLESK/bot-template/.
+Ela é byte a byte equivalente à pasta bot-template/ desta distribuição.
 
 REQUISITOS:
 - Node.js 22.13 ou superior (recomendado Node 22 LTS ou superior compatível)

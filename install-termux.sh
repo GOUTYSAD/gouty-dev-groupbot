@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# GOUTY BOT V1 — instalador público de um comando.
+# GOUTY GUARD — instalador público de um comando.
 # Os três valores abaixo são preenchidos automaticamente pelo publicador do painel.
 GOUTY_REPO_OWNER='GOUTYSAD'
 GOUTY_REPO_NAME='gouty-dev-groupbot'
@@ -10,15 +10,15 @@ GOUTY_REPO_BRANCH='main'
 APP_DIR="${GOUTY_INSTALL_DIR:-$HOME/gouty-dev}"
 REPO_URL="https://github.com/${GOUTY_REPO_OWNER}/${GOUTY_REPO_NAME}.git"
 
-fail() { printf '\n[ GOUTY BOT V1 ] ERRO: %s\n' "$*" >&2; exit 1; }
-trap 'code=$?; printf "\\n[ GOUTY BOT V1 ] A instalação foi interrompida na linha %s (código %s).\\n" "$LINENO" "$code" >&2' ERR
+fail() { printf '\n[ GOUTY GUARD ] ERRO: %s\n' "$*" >&2; exit 1; }
+trap 'code=$?; printf "\\n[ GOUTY GUARD ] A instalação foi interrompida na linha %s (código %s).\\n" "$LINENO" "$code" >&2' ERR
 
 if [[ "$GOUTY_REPO_OWNER" == __GOUTY_* || "$GOUTY_REPO_NAME" == __GOUTY_* || "$GOUTY_REPO_BRANCH" == __GOUTY_* ]]; then
-  fail "Este instalador ainda não foi publicado pelo painel GOUTY BOT V1. Publique o bot no GitHub e copie o comando atualizado da aba Instalação."
+  fail "Este instalador ainda não foi publicado pelo painel GOUTY GUARD. Publique o bot no GitHub e copie o comando atualizado da aba Instalação."
 fi
 
 printf '\n=============================================\n'
-printf '          GOUTY BOT V1 — INSTALADOR             \n'
+printf '          GOUTY GUARD — INSTALADOR             \n'
 printf '=============================================\n'
 printf 'Repositório: %s/%s (%s)\n\n' "$GOUTY_REPO_OWNER" "$GOUTY_REPO_NAME" "$GOUTY_REPO_BRANCH"
 
@@ -41,7 +41,7 @@ if [[ "$IS_TERMUX" -eq 1 ]]; then
   fi
   NODE_OK="$(node -e "const [a,b]=process.versions.node.split('.').map(Number); process.exit((a>=24 || (a===23 && b>=4) || (a===22 && b>=13)) ? 0 : 1)" && echo yes || echo no 2>/dev/null)"
   if [[ "$NODE_OK" != yes ]]; then
-    echo '[GOUTY BOT V1] Atualizando os pacotes do Termux para obter Node.js compatível com SQLite...'
+    echo '[GOUTY GUARD] Atualizando os pacotes do Termux para obter Node.js compatível com SQLite...'
     pkg upgrade -y
     pkg install -y nodejs-lts npm
     hash -r
@@ -58,7 +58,7 @@ command -v node >/dev/null 2>&1 || fail 'Não foi possível instalar Node.js. Co
 command -v npm >/dev/null 2>&1 || fail 'Não foi possível instalar npm. No Termux, execute: pkg install npm'
 command -v git >/dev/null 2>&1 || fail 'Git não está instalado.'
 NODE_OK="$(node -e "const [a,b]=process.versions.node.split('.').map(Number); process.exit((a>=24 || (a===23 && b>=4) || (a===22 && b>=13)) ? 0 : 1)" && echo yes || echo no)"
-[[ "$NODE_OK" == yes ]] || fail "O GOUTY BOT V1 precisa de Node.js 22.13+ para usar SQLite nativo. Versão encontrada: $(node -v). Atualize com: pkg update -y && pkg upgrade -y && pkg install -y nodejs-lts npm"
+[[ "$NODE_OK" == yes ]] || fail "O GOUTY GUARD precisa de Node.js 22.13+ para usar SQLite nativo. Versão encontrada: $(node -v). Atualize com: pkg update -y && pkg upgrade -y && pkg install -y nodejs-lts npm"
 printf 'Node.js: %s | npm: %s\n' "$(node -v)" "$(npm -v)"
 
 mkdir -p "$(dirname "$APP_DIR")"
@@ -71,13 +71,13 @@ elif [[ -e "$APP_DIR" ]]; then
   BACKUP_DIR="${APP_DIR}.backup-$(date +%Y%m%d-%H%M%S)"
   echo "[3/5] Pasta antiga encontrada. Preservando em: $BACKUP_DIR"
   mv "$APP_DIR" "$BACKUP_DIR"
-  echo '[4/5] Baixando o GOUTY BOT V1 por HTTPS (sem chave SSH)...'
+  echo '[4/5] Baixando o GOUTY GUARD por HTTPS (sem chave SSH)...'
   if ! git clone --depth 1 --branch "$GOUTY_REPO_BRANCH" "$REPO_URL" "$APP_DIR"; then
     fail "Não foi possível baixar o repositório. Para instalação sem login, ele precisa estar PUBLIC no GitHub: https://github.com/${GOUTY_REPO_OWNER}/${GOUTY_REPO_NAME}/settings"
   fi
   cd "$APP_DIR"
 else
-  echo '[3/5] Baixando o GOUTY BOT V1 por HTTPS (sem chave SSH)...'
+  echo '[3/5] Baixando o GOUTY GUARD por HTTPS (sem chave SSH)...'
   if ! git clone --depth 1 --branch "$GOUTY_REPO_BRANCH" "$REPO_URL" "$APP_DIR"; then
     fail "Não foi possível baixar o repositório. Para instalação sem login, ele precisa estar PUBLIC no GitHub: https://github.com/${GOUTY_REPO_OWNER}/${GOUTY_REPO_NAME}/settings"
   fi
@@ -90,7 +90,7 @@ if [[ -n "${BACKUP_DIR:-}" ]]; then
   [[ ! -d "$BACKUP_DIR/data" ]] || cp -a "$BACKUP_DIR/data" "$APP_DIR/data"
 fi
 
-[[ -f package.json && -f install.sh ]] || fail 'O repositório baixado não contém os arquivos do GOUTY BOT V1 esperados.'
+[[ -f package.json && -f install.sh ]] || fail 'O repositório baixado não contém os arquivos do GOUTY GUARD esperados.'
 
 echo '[4/5] Instalando dependências e executando verificações...'
 bash install.sh

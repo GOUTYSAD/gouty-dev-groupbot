@@ -17,7 +17,7 @@ const PAGE = `<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0c12">
-  <title>GOUTY BOT V1 · Conectar WhatsApp</title>
+  <title>GOUTY GUARD · Conectar WhatsApp</title>
   <style>
     :root{color-scheme:dark;--bg:#0b0c12;--card:#141620;--line:#292d3b;--muted:#979bac;--text:#f4f4f8;--purple:#a68bff;--green:#78d8a1;--red:#ff9d9d}
     *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -15%,#29203f 0,transparent 46%),var(--bg);color:var(--text);font:15px system-ui,-apple-system,Segoe UI,sans-serif;padding:24px 16px 40px}
@@ -29,7 +29,7 @@ const PAGE = `<!doctype html>
 </head>
 <body>
 <main>
-  <div class="brand"><div class="mark">G</div><div><b>GOUTY BOT V1</b><small>VINCULAÇÃO DO WHATSAPP</small></div></div>
+  <div class="brand"><div class="mark">G</div><div><b>GOUTY GUARD</b><small>VINCULAÇÃO DO WHATSAPP</small></div></div>
   <h1>Conectar WhatsApp</h1>
   <p class="intro">Esta tela é servida localmente pelo bot no Termux. Mantenha o Termux aberto enquanto faz a vinculação.</p>
   <section class="card">
@@ -52,7 +52,7 @@ const PAGE = `<!doctype html>
     <h2 class="section-title">Como concluir</h2>
     <ol class="steps"><li>No WhatsApp, entre em <b>Aparelhos conectados</b>.</li><li>Toque em <b>Conectar aparelho</b>.</li><li>Para QR, leia a imagem acima. Para código, escolha <b>Conectar com número de telefone</b> e informe o código exibido aqui.</li></ol>
   </section>
-  <p class="foot">GOUTY BOT V1 · A sessão fica somente no dispositivo que executa o bot.</p>
+  <p class="foot">GOUTY GUARD · A sessão fica somente no dispositivo que executa o bot.</p>
 </main>
 <script>
 const ACCESS_TOKEN = __ACCESS_TOKEN__;
@@ -206,8 +206,8 @@ export function startPairingServer() {
     server.once('error', reject);
     server.listen(PORT, HOST, () => {
       server.removeListener('error', reject);
-      console.log(`[GOUTY BOT V1] Tela de pareamento local: http://${HOST}:${PORT}`);
-      console.log('[GOUTY BOT V1] A interface é acessível somente neste aparelho. Não exponha esta porta à internet.');
+      console.log(`[GOUTY GUARD] Tela de pareamento local: http://${HOST}:${PORT}`);
+      console.log('[GOUTY GUARD] A interface é acessível somente neste aparelho. Não exponha esta porta à internet.');
       resolve(server);
     });
   });

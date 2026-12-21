@@ -23,7 +23,7 @@ try { groups = JSON.parse(fs.readFileSync(dbFile, 'utf8')).groups || {}; } catch
 const active = Object.values(groups).filter(group => group.active).length;
 const total = Object.keys(groups).length;
 const sessionExists = fs.existsSync(authDb) || (fs.existsSync(authDir) && fs.readdirSync(authDir).length > 0);
-console.log('GOUTY BOT V1 — SITUAÇÃO DO APARELHO');
+console.log('GOUTY GUARD — SITUAÇÃO DO APARELHO');
 console.log(`Processo: ${running ? `ATIVO (PID ${pid})` : 'não está em execução'}`);
 console.log(`Sessão WhatsApp local: ${sessionExists ? 'encontrada' : 'não encontrada'}`);
 console.log(`Grupos registrados: ${total}`);

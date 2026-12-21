@@ -42,8 +42,8 @@ function safeJson(text) {
 
 function makeHttpError(status, payload) {
   const messages = {
-    bot_not_configured: 'O GOUTY ALERTA ainda não recebeu a chave privada do GOUTY BOT. Configure a mesma chave no config.php do ALERTA e no .env do Termux.',
-    bot_unauthorized: 'A chave do GOUTY BOT não confere com a chave configurada no GOUTY ALERTA.',
+    bot_not_configured: 'O GOUTY ALERTA ainda não recebeu a chave privada do GOUTY GUARD. Configure a mesma chave no config.php do ALERTA e no .env do Termux.',
+    bot_unauthorized: 'A chave do GOUTY GUARD não confere com a chave configurada no GOUTY ALERTA.',
     bad_position: 'A localização enviada não é válida.',
     rate_limited: 'Muitas consultas ao GOUTY ALERTA. Aguarde um pouco.'
   };
@@ -78,7 +78,7 @@ export class GoutyAlertaClient {
 
   async request(body) {
     if (!TOKEN_RE.test(this.apiToken)) {
-      throw new Error('Configure GOUTY_ALERTA_API_TOKEN no arquivo .env do GOUTY BOT e a mesma chave em config.php no GOUTY ALERTA.');
+      throw new Error('Configure GOUTY_ALERTA_API_TOKEN no arquivo .env do GOUTY GUARD e a mesma chave em config.php no GOUTY ALERTA.');
     }
     if (typeof this.fetchImpl !== 'function') throw new Error('Este Node.js não disponibilizou o recurso de internet (fetch). Atualize o Node.js.');
     await this.waitTurn();
@@ -92,7 +92,7 @@ export class GoutyAlertaClient {
           'Content-Type': 'application/json',
           'X-GA-App': '1',
           'X-GA-BOT-TOKEN': this.apiToken,
-          'User-Agent': 'GOUTY-BOT-V1/1.0.4'
+          'User-Agent': 'GOUTY-GUARD/1.0.8'
         },
         body: JSON.stringify(body),
         signal: controller.signal,
@@ -116,7 +116,7 @@ export class GoutyAlertaClient {
     const longitude = Number(lng);
     const radius = Number(radiusKm);
     if (!validCoordinates(latitude, longitude)) throw new Error('A localização recebida não contém coordenadas válidas.');
-    if (radius !== DEFAULT_RADIUS_KM) throw new Error('O GOUTY BOT consulta alertas em um raio fixo de 10 km.');
+    if (radius !== DEFAULT_RADIUS_KM) throw new Error('O GOUTY GUARD consulta alertas em um raio fixo de 10 km.');
 
     const response = await this.request({ lat: latitude, lng: longitude });
     const now = Date.now();

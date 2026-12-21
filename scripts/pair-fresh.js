@@ -32,15 +32,15 @@ if (authFiles.length) {
   const target = path.join(backups, `auth-before-pair-${stamp}`);
   fs.mkdirSync(target, { recursive: true, mode: 0o700 });
   for (const item of authFiles) fs.renameSync(item, path.join(target, path.basename(item)));
-  console.log(`[GOUTY BOT V1] Sessão anterior preservada em: ${target}`);
+  console.log(`[GOUTY GUARD] Sessão anterior preservada em: ${target}`);
 } else {
-  console.log('[GOUTY BOT V1] Nenhuma sessão anterior encontrada. Iniciando primeiro pareamento.');
+  console.log('[GOUTY GUARD] Nenhuma sessão anterior encontrada. Iniciando primeiro pareamento.');
 }
 
-console.log('[GOUTY BOT V1] Iniciando o pareamento numérico...\n');
+console.log('[GOUTY GUARD] Iniciando o pareamento numérico...\n');
 const result = spawnSync(process.execPath, ['src/runtime.js', '--pair'], { cwd: ROOT, stdio: 'inherit' });
 if (result.error) {
-  console.error(`[GOUTY BOT V1] Não foi possível abrir o pareamento: ${result.error.message}`);
+  console.error(`[GOUTY GUARD] Não foi possível abrir o pareamento: ${result.error.message}`);
   process.exitCode = 1;
 } else {
   process.exitCode = result.status ?? 1;

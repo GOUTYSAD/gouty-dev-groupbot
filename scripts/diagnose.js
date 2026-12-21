@@ -84,10 +84,10 @@ try {
 }
 
 console.log('\n===============================================');
-console.log('       GOUTY BOT V1 — DIAGNÓSTICO LOCAL');
+console.log('       GOUTY GUARD — DIAGNÓSTICO LOCAL');
 console.log('===============================================');
 console.log(`Sistema: ${os.platform()} ${os.arch()}`);
-console.log(`Node: ${nodeVersion} | Projeto: GOUTY BOT V1`);
+console.log(`Node: ${nodeVersion} | Projeto: GOUTY GUARD`);
 for (const check of checks) {
   const mark = check.ok ? 'OK' : (check.severity === 'warn' ? 'AVISO' : 'FALHA');
   console.log(`[${mark}] ${check.name}: ${check.detail}`);
