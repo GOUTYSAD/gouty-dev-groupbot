@@ -13,7 +13,7 @@ const {
   TARGET_GROUP_ID, isTargetGroup
 } = store;
 const moderation = await import('../src/moderation.js');
-const { getMessageText, matchesOwner, performGroupAction, handleGroupMessage, handleOwnerPrivateMessage, handleGroupParticipantsUpdate, handleGroupJoinRequest, getCachedGroupMetadata, extractSharedLocation, configureGoutyAlertaClient, isBlitzReport } = moderation;
+const { getMessageText, matchesOwner, performGroupAction, handleGroupMessage, handleOwnerPrivateMessage, handleGroupParticipantsUpdate, handleGroupJoinRequest, getCachedGroupMetadata, extractSharedLocation, configureGoutyAlertaClient, isBlitzReport, isBlitzQuestion } = moderation;
 const { GoutyAlertaClient, formatNearbyAlerts } = await import('../src/gouty-alerta.js');
 // Simulate a 1.0.8 database: the one-time migration must enable core filters
 // and turn off media/forwarding and secondary filters for the blitz-group profile.
@@ -67,6 +67,9 @@ assert.equal(config.features.antiWords, false, 'filtro de palavras fica desligad
 assert.equal(isBlitzReport('Blitz na avenida Independência'), true);
 assert.equal(isBlitzReport('PRF fazendo fiscalização de trânsito'), true);
 assert.equal(isBlitzReport('bom dia, pessoal'), false);
+assert.equal(isBlitzQuestion('Alguém sabe se tem blitz perto da avenida'), true, 'pergunta é identificada mesmo sem ponto de interrogação');
+assert.equal(isBlitzQuestion('Pessoal, blitz na avenida Independência'), false, 'informe afirmativo não é classificado como pergunta');
+assert.equal(isBlitzQuestion('Tem blitz na avenida?'), true, 'interrogação direciona o alerta somente ao dono');
 assert.equal(config.strikeAction, 'warn', 'a configuração padrão é somente advertir');
 assert.equal(config.features.goutyAlerts, true, 'consulta de alertas por localização fica ligada por padrão');
 updateGroupConfig(groupId, { active: true, features: { antiLink: true, antiFlood: true } });
@@ -510,9 +513,35 @@ await handleGroupMessage(mockSocket, {
 });
 const blitzNotice = actionCalls.find(call => call[0] === 'sendMessage' && call[1] === blitzReportGroup && String(call[2]?.text || '').includes('POSSÍVEL INFORME DE BLITZ'));
 assert.ok(blitzNotice, 'mensagem sobre blitz gera aviso de verificação');
-assert.ok(blitzNotice[2].mentions?.includes(`${OWNER}@s.whatsapp.net`) || blitzNotice[2].mentions?.includes(admin), 'aviso marca administradores/dono do grupo');
+assert.ok(blitzNotice[2].mentions?.includes(`${OWNER}@s.whatsapp.net`), 'informe afirmativo marca o dono configurado');
+assert.ok(blitzNotice[2].mentions?.includes(admin), 'informe afirmativo marca os outros administradores');
+assert.equal(blitzNotice[2].mentions?.includes(botId), false, 'o próprio bot não é marcado como integrante da equipe');
 assert.ok(String(blitzNotice[2].text || '').includes('@'), 'aviso inclui os marcadores visíveis de ADM/dono no texto');
 assert.equal(getStrikes(blitzReportGroup, target).length, blitzWarnsBefore, 'informe de blitz não gera advertência');
+
+const blitzQuestionGroup = '120363000000000024@g.us';
+const questionCallsStart = actionCalls.length;
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: blitzQuestionGroup, participant: target, id: 'blitz-question-1' },
+  message: { conversation: 'Alguém sabe se tem blitz na avenida?' }
+});
+const questionNotice = actionCalls.slice(questionCallsStart).find(call => call[0] === 'sendMessage' && call[1] === blitzQuestionGroup && String(call[2]?.text || '').includes('PERGUNTA SOBRE POSSÍVEL BLITZ'));
+assert.ok(questionNotice, 'pergunta sobre blitz gera aviso específico');
+assert.deepEqual(questionNotice[2].mentions, [`${OWNER}@s.whatsapp.net`], 'pergunta marca exclusivamente o dono 91981448300');
+assert.ok(String(questionNotice[2].text || '').includes(`@${OWNER}`), 'pergunta inclui a menção visível do dono');
+
+const adminBlitzGroup = '120363000000000025@g.us';
+const adminMessageCallsStart = actionCalls.length;
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: adminBlitzGroup, participant: admin, id: 'admin-blitz-report' },
+  message: { conversation: 'Blitz na avenida de teste, sentido centro.' }
+});
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: adminBlitzGroup, participant: admin, id: 'admin-blitz-location' },
+  message: { locationMessage: { degreesLatitude: -1.455, degreesLongitude: -48.49 } }
+});
+const adminMessageCalls = actionCalls.slice(adminMessageCallsStart).filter(call => call[0] === 'sendMessage' && call[1] === adminBlitzGroup);
+assert.equal(adminMessageCalls.length, 0, 'mensagens de ADM não geram alerta, marcação ou resposta de localização');
 assert.equal(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === blitzReportGroup && call[2]?.delete?.id === 'blitz-report-1'), false, 'mensagem de blitz não é apagada');
 await handleGroupMessage(mockSocket, {
   key: { remoteJid: blitzReportGroup, participant: target, id: 'blitz-report-2' },
@@ -538,6 +567,13 @@ const previousAlertClient = configureGoutyAlertaClient({ query: async (lat, lng,
   assert.equal(radius, 10);
   return { count: 1, radiusKm: 10, alerts: [{ t: 'blitz', distanceMeters: 750, ad: 'Avenida de teste', ts: Date.now(), ok: 1 }] };
 } });
+const admLocationCallsStart = actionCalls.length;
+await handleGroupMessage(mockSocket, {
+  key: { remoteJid: locationGroup, participant: admin, id: 'admin-location-no-alert' },
+  message: { locationMessage: { degreesLatitude: -1.455, degreesLongitude: -48.49 } }
+});
+assert.equal(locationLookupCount, 0, 'localização enviada por ADM não dispara consulta ao GOUTY ALERTA');
+assert.equal(actionCalls.slice(admLocationCallsStart).filter(call => call[0] === 'sendMessage' && call[1] === locationGroup).length, 0, 'localização de ADM não gera alerta nem resposta');
 await handleGroupMessage(mockSocket, {
   key: { remoteJid: locationGroup, participant: target, id: 'location-msg-1' },
   message: { locationMessage: { degreesLatitude: -1.455, degreesLongitude: -48.49 } }
@@ -718,4 +754,4 @@ assert.ok(denialCalls.some(call => call[0] === 'sendMessage' && String(call[2]?.
 
 await store.saveStore();
 fs.rmSync(process.env.GOUTY_DATA_DIR, { recursive: true, force: true });
-console.log('TESTES APROVADOS: administração de grupos, comandos em português, localização WhatsApp, integração GOUTY ALERTA, controle remoto por PV do proprietário, autorização separada do número do bot, destino único de grupo e controle privado, envio de APK, menções, proteções de grupo, isenção de administradores, localização sem punição, detecção de informes de blitz, permissões, painel e persistência.');
+console.log('TESTES APROVADOS: administração de grupos, comandos em português, localização WhatsApp, integração GOUTY ALERTA, controle remoto por PV do proprietário, autorização separada do número do bot, destino único de grupo e controle privado, envio de APK, menções, proteções de grupo, isenção de administradores, localização sem punição, detecção/classificação de informes de blitz por autor e intenção, permissões, painel e persistência.');

@@ -314,6 +314,16 @@ function isBlitzReport(value) {
   return /\bblitz(?:es)?\b|\bbarreira(?:\s+policial)?\b|\bfiscalizacao(?:\s+(?:de\s+)?(?:transito|veicular))?\b|\bponto\s+de\s+fiscalizacao\b|\boperacao\s+(?:policial|rodoviaria|de\s+transito|(?:da\s+)?prf)\b|\bprf\b|\bdetran\b|\blei\s+seca\b|\bpolicia\s+rodoviaria\b|\bpoliciamento\s+rodoviario\b|\bradar(?:\s+movel)?\b|\bposto\s+(?:(?:da\s+)?prf|policial)\b|\bguarda\s+municipal\s+na\s+(?:avenida|via|rodovia)\b/.test(text);
 }
 
+// A question mark is the clearest signal. Also recognize common Portuguese
+// question openings when users omit punctuation in WhatsApp messages.
+export function isBlitzQuestion(value) {
+  const raw = String(value || '');
+  if (/[?？]/u.test(raw)) return true;
+  const text = normalizeText(raw);
+  if (!text) return false;
+  return /^(?:alguem(?:\s+ai)?\s+(?:sabe|viu|tem\s+noticia)|sera\s+que|onde\s+(?:tem|fica|esta|passa|ta)|quando\s+(?:tem|vai\s+ter|foi)|como\s+(?:esta|ta)|qual\s+(?:o|a|os|as)|quem\s+(?:viu|sabe)|existe\s+(?:alguma\s+)?(?:blitz|fiscalizacao)|vai\s+ter\s+(?:alguma\s+)?(?:blitz|fiscalizacao)|tem\s+(?:alguma|algum)\s+(?:blitz|fiscalizacao)|alguem\s+consegue\s+confirmar|alguem\s+sabe\s+se)\b/.test(text);
+}
+
 function mentionJidForParticipant(participant) {
   const raw = participant?.id || participant?.jid || participant?.lid || participant?.phoneNumber;
   if (!raw) return null;
@@ -323,36 +333,63 @@ function mentionJidForParticipant(participant) {
   return number ? `${number}@s.whatsapp.net` : null;
 }
 
-function blitzAdminRecipients(metadata) {
-  const admins = groupAdmins(metadata);
-  const configuredOwners = (metadata?.participants || []).filter(isConfiguredOwnerIdentity);
-  const candidates = [...admins, ...configuredOwners];
+function configuredOwnerNumberVariants() {
+  const configured = digits(getStore().settings.ownerNumber);
+  if (!configured) return [];
+  const national = configured.startsWith('55') && configured.length > 11 ? configured.slice(2) : configured;
+  const international = configured.startsWith('55') ? configured : `55${configured}`;
+  return [...new Set([configured, national, international])];
+}
+
+function configuredOwnerRecipient(metadata) {
+  const variants = configuredOwnerNumberVariants();
+  if (!variants.length) return null;
+  const owner = findParticipant(metadata, variants);
+  if (owner) return mentionJidForParticipant(owner);
+  // WhatsApp group mentions require the international PN form. A member
+  // visible as @lid is preferred above; this fallback covers PN-only records.
+  const phone = variants.find(value => value.startsWith('55')) || variants[0];
+  return phone ? `${phone}@s.whatsapp.net` : null;
+}
+
+function blitzAdminRecipients(metadata, socket, ownerOnly = false) {
+  const ownerRecipient = configuredOwnerRecipient(metadata);
+  const botIdentities = [socket?.user?.id, socket?.user?.lid, socket?.user?.phoneNumber].filter(Boolean);
+  const candidates = ownerOnly
+    ? [ownerRecipient]
+    : [...groupAdmins(metadata), ownerRecipient];
   const seen = new Set();
-  return candidates.map(mentionJidForParticipant)
+  return candidates.map(candidate => typeof candidate === 'string' ? candidate : mentionJidForParticipant(candidate))
     .filter(Boolean)
+    .filter(jid => !sameParticipant(jid, botIdentities))
     .filter(jid => {
-      const key = normalizeJid(jid);
+      const key = identityParts(jid).find(part => part.startsWith('phone:')) || normalizeJid(jid);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
 }
 
-async function notifyBlitzAdmins(socket, groupId, metadata, msg, detail) {
+async function notifyBlitzAdmins(socket, groupId, metadata, msg, detail, options = {}) {
   const now = Date.now();
   // Deduplicate retries of the same WhatsApp message, but never suppress a
   // different report from the same or another member in a busy blitz group.
   const messageId = String(msg?.key?.id || '');
   const alertKey = messageId ? `${groupId}:${messageId}` : '';
   if (alertKey && blitzAlertCooldown.has(alertKey)) return false;
-  const recipients = blitzAdminRecipients(metadata);
+  const ownerOnly = options.ownerOnly === true;
+  const recipients = blitzAdminRecipients(metadata, socket, ownerOnly);
   const text = String(detail || '').trim().slice(0, 300);
   const mentionTokens = recipients.map(jid => `@${bareJid(jid)}`).join(' ');
   const message = [
-    '🚨 *POSSÍVEL INFORME DE BLITZ*',
-    'Uma mensagem/localização relacionada a fiscalização ou blitz foi compartilhada.',
-    text ? `📌 Informação: ${text}` : '',
-    recipients.length ? `🛡️ Verificação da equipe: ${mentionTokens}\nADM/dono: confiram antes de confirmar ou repassar.` : '⚠️ Não consegui identificar os administradores para marcar. Confiram a lista de ADM com !admins.',
+    ownerOnly ? '❓ *PERGUNTA SOBRE POSSÍVEL BLITZ*' : '🚨 *POSSÍVEL INFORME DE BLITZ*',
+    ownerOnly
+      ? 'Uma pessoa perguntou sobre fiscalização ou blitz. O aviso foi direcionado somente ao proprietário para verificar.'
+      : 'Um membro compartilhou uma informação afirmativa relacionada a fiscalização ou blitz. A equipe foi marcada para conferir.',
+    text ? `📌 Mensagem: ${text}` : '',
+    recipients.length
+      ? `${ownerOnly ? '👤 Verificação do dono:' : '🛡️ Verificação da equipe:'} ${mentionTokens}\n${ownerOnly ? 'O proprietário deve confirmar a informação antes de repassar.' : 'Administradores: confiram antes de confirmar ou repassar.'}`
+      : (ownerOnly ? '⚠️ Não consegui resolver a menção do proprietário configurado.' : '⚠️ Não consegui identificar os administradores para marcar. Confiram a lista de ADM com !admins.'),
     '_O GOUTY GUARD apenas sinaliza para conferência; não confirma que a blitz existe._'
   ].filter(Boolean).join('\n');
   try {
@@ -364,7 +401,9 @@ async function notifyBlitzAdmins(socket, groupId, metadata, msg, detail) {
         for (const key of oldest) blitzAlertCooldown.delete(key);
       }
     }
-    logEvent('informe-blitz', 'Possível informe de blitz encaminhado aos administradores para verificação.', 'info', { groupId });
+    logEvent('informe-blitz', ownerOnly
+      ? 'Pergunta sobre blitz encaminhada somente ao proprietário para verificação.'
+      : 'Informe afirmativo de blitz encaminhado à equipe administrativa para verificação.', 'info', { groupId });
     return true;
   } catch (error) {
     logEvent('informe-blitz', `Não foi possível marcar os administradores: ${error.message}`, 'warning', { groupId });
@@ -1039,6 +1078,9 @@ export async function handleGroupMessage(socket, msg) {
   const senderMember = findParticipant(metadata, senderCandidates);
   const sender = senderMember?.id || senderMember?.jid || senderMember?.lid || senderCandidates[0];
   const senderIdentity = [...senderCandidates, senderMember].filter(Boolean);
+  const senderCanBypassModeration = matchesOwner(senderIdentity, metadata)
+    || isGroupAdminParticipant(senderMember, metadata)
+    || senderCandidates.some(candidate => sameParticipant(candidate, [socket?.user?.id, socket?.user?.lid, socket?.user?.phoneNumber].filter(Boolean)));
 
   const config = getGroupConfig(groupId);
   const botAdmin = isBotAdmin(socket, metadata);
@@ -1047,7 +1089,7 @@ export async function handleGroupMessage(socket, msg) {
     // promoted again; while it is not an admin WhatsApp will not let it delete links.
     if (config.botIsAdmin !== false) updateGroupConfig(groupId, { botIsAdmin: false });
     config.botIsAdmin = false;
-    if (!isCommandMessage && !botAdminNotice.has(groupId)) {
+    if (!isCommandMessage && !senderCanBypassModeration && !botAdminNotice.has(groupId)) {
       botAdminNotice.add(groupId);
       await socket.sendMessage(groupId, {
         text: '⚠️ As proteções do GOUTY GUARD estão ativadas, mas preciso ser administrador para apagar links e mensagens. Promova o bot a administrador para concluir a proteção.'
@@ -1076,13 +1118,22 @@ export async function handleGroupMessage(socket, msg) {
     return;
   }
 
+  // Group admins, the WhatsApp group owner, and the configured bot owner are
+  // never part of the blitz-notification workflow. Their normal messages,
+  // media and locations do not trigger team tags or location lookups.
+  if (senderCanBypassModeration) {
+    rememberMessage(groupId, msg.key);
+    return;
+  }
+
   const sharedLocation = extractSharedLocation(msg.message);
   const containsLocation = Boolean(unwrap(msg.message).locationMessage || unwrap(msg.message).liveLocationMessage);
   if (containsLocation) {
     // In a blitz group, sharing a location is valid content and must never be
     // deleted or warned, regardless of the anti-media toggle.
     await notifyBlitzAdmins(socket, groupId, metadata, msg,
-      text || 'Uma localização foi compartilhada no grupo. ADM/dono: verifiquem se é um informe de blitz.');
+      text || 'Uma localização foi compartilhada no grupo; verificar se é um informe de blitz.',
+      { ownerOnly: isBlitzQuestion(text) });
     if (config.features.goutyAlerts !== false) {
       if (!sharedLocation) {
         await socket.sendMessage(groupId, { text: '⚠️ Não consegui ler as coordenadas desta localização. A mensagem foi mantida e nenhum aviso foi aplicado.' }, { quoted: msg }).catch(() => {});
@@ -1104,16 +1155,12 @@ export async function handleGroupMessage(socket, msg) {
   // Captions and ordinary text are checked for likely traffic-enforcement
   // reports. The original message is kept; admins are tagged to verify it.
   if (isBlitzReport(text)) {
-    await notifyBlitzAdmins(socket, groupId, metadata, msg, text);
+    await notifyBlitzAdmins(socket, groupId, metadata, msg, text, { ownerOnly: isBlitzQuestion(text) });
     // Alert the team, then continue normal protections. Mentioning "blitz"
     // must never become a way to smuggle a prohibited link into the group.
   }
 
   if (!config.active || !botAdmin) return;
-  const senderCanBypassModeration = matchesOwner(senderIdentity, metadata)
-    || isGroupAdminParticipant(senderMember, metadata)
-    || senderCandidates.some(candidate => sameParticipant(candidate, [socket?.user?.id, socket?.user?.lid, socket?.user?.phoneNumber].filter(Boolean)));
-  if (senderCanBypassModeration) return;
   // Photos, videos, documents and forwarded reports are normal group content.
   // Do not let anti-repeat / anti-flood punish a stream of blitz evidence.
   // Caption links are still checked below by anti-link / anti-invite.

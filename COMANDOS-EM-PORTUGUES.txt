@@ -1,4 +1,4 @@
-GOUTY GUARD 1.0.11 — GUIA RÁPIDO
+GOUTY GUARD 1.0.12 — GUIA RÁPIDO
 
 MENU: !menu
 ADM: !adm
@@ -73,7 +73,7 @@ POLÍTICA DE MODERAÇÃO
 - Anti-mídia e anti-encaminhado foram removidos e não podem ser reativados neste perfil. Fotos, vídeos, encaminhamentos e localizações são sempre permitidos.
 - Links e convites continuam bloqueados mesmo quando uma mensagem também menciona blitz; a menção apenas gera o alerta à equipe.
 - Todos os administradores e proprietário são isentos de advertências automáticas.
-- Informes com termos de blitz no texto/legenda são mantidos e os administradores e proprietário presente no grupo são marcados para conferir. Cada informe distinto gera seu próprio alerta.
-- Localização nunca é apagada nem gera advertência; o bot também marca a equipe e pode consultar o GOUTY ALERTA.
+- Mensagem afirmativa sobre blitz enviada por membro comum marca todos os administradores e o proprietário configurado (91981448300). Pergunta sobre blitz marca somente o proprietário. Mensagens de ADM/dono não geram alerta nem consulta de localização. Cada mensagem distinta pode gerar seu próprio alerta.
+- Localização de membro comum nunca é apagada nem gera advertência; informe sem texto marca todos os ADMs e o dono, pergunta na legenda marca somente o dono e pode consultar o GOUTY ALERTA. Localização enviada por ADM/dono não gera ação.
 - O bot apenas adverte automaticamente; nunca bane/expulsa por quantidade de avisos.
 - !banir é exclusivo do proprietário configurado.

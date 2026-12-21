@@ -1,4 +1,4 @@
-# GOUTY GUARD 1.0.11 — Moderação para grupos de blitz
+# GOUTY GUARD 1.0.12 — Moderação para grupos de blitz
 
 O GOUTY GUARD ajuda a proteger e administrar o grupo de blitz configurado. Ele funciona no Termux, Linux ou servidor. A conta do WhatsApp fica conectada no aparelho que executa o bot. O painel GOUTY DEV é opcional.
 
@@ -10,7 +10,7 @@ O perfil inicial é adequado a grupos de blitz: anti-link, anti-convite, anti-fl
 
 **Modo Dono/ADM:** todos os administradores identificados pelo WhatsApp e o proprietário configurado ficam isentos de advertências automáticas. O comando `!admins` lista a equipe reconhecida e `!modo-dono` mostra o estado da proteção. A automoderação nunca expulsa nem bane; só registra advertências em membros comuns. O comando `!banir @pessoa` continua manual e exclusivo do proprietário configurado.
 
-**Grupo de blitz:** fotos, vídeos, encaminhamentos e localizações são sempre aceitos. Localizações nunca são apagadas nem geram advertência. Quando o texto ou legenda indicar blitz, fiscalização, PRF, DETRAN, lei seca, barreira, radar, operação ou posto policial, o bot marca todos os administradores reconhecidos e o proprietário configurado que esteja no grupo, para conferência. Cada mensagem distinta pode gerar seu próprio alerta. Toda localização compartilhada também marca a equipe e, se a consulta estiver ligada, consulta o GOUTY ALERTA em até 10 km. O bot não confirma a veracidade de um informe. **A detecção é feita pelo texto/legenda: uma foto sem legenda é aceita, mas o bot não consegue saber visualmente que ela mostra uma blitz.**
+**Grupo de blitz:** fotos, vídeos, encaminhamentos e localizações são sempre aceitos. Localizações nunca são apagadas nem geram advertência. Mensagens comuns de administradores, do dono do grupo e do proprietário configurado não geram alerta, marcação nem consulta de localização. Quando um membro comum enviar um informe afirmativo relacionado a blitz/fiscalização, o bot marca todos os administradores reconhecidos e o proprietário `91981448300` para conferência. Se for uma pergunta (por exemplo, tiver `?`, ou começar com expressões como “alguém sabe se”, “será que” ou “onde tem”), o bot marca somente o proprietário `91981448300`. Localizações de membros comuns seguem a mesma regra; localização sem texto é tratada como informe. Se a consulta estiver ligada, a localização do membro também pode consultar o GOUTY ALERTA em até 10 km. O bot não confirma a veracidade de um informe. **A detecção é feita pelo texto/legenda: uma foto sem legenda é aceita, mas o bot não consegue saber visualmente que ela mostra uma blitz.**
 
 ## Instalação
 

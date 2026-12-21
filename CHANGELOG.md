@@ -1,3 +1,12 @@
+## 1.0.12 — Alertas de blitz conforme o autor e o tipo de mensagem
+
+- Mensagens comuns enviadas por administradores, dono do grupo ou proprietário configurado são ignoradas pelo fluxo de alertas de blitz: não geram marcação nem consulta de localização.
+- Informe afirmativo de membro comum marca todos os administradores reconhecidos e o proprietário configurado.
+- Pergunta sobre blitz/fiscalização marca somente o proprietário configurado `91981448300` (normalizado como `5591981448300` no JID PN).
+- Perguntas são identificadas por `?` e por expressões interrogativas comuns sem pontuação, como “alguém sabe se”, “será que”, “onde tem” e “vai ter”.
+- A mesma regra de destinatários se aplica às localizações de membros comuns; localização sem texto é tratada como informe.
+- Adicionados testes de regressão para ADM enviando texto/localização, informe afirmativo marcando todos e pergunta marcando apenas o dono.
+
 ## 1.0.11 — Escopo exclusivo de grupo
 
 - Fixa o destino do bot em `120363414837604154@g.us` (`targetGroupId` em `config/bot.json`).
