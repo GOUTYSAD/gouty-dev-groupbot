@@ -13,7 +13,7 @@ const {
   TARGET_GROUP_ID, isTargetGroup
 } = store;
 const moderation = await import('../src/moderation.js');
-const { getMessageText, matchesOwner, performGroupAction, handleGroupMessage, handleOwnerPrivateMessage, handleGroupParticipantsUpdate, handleGroupJoinRequest, getCachedGroupMetadata, extractSharedLocation, configureGoutyAlertaClient, isBlitzReport, isBlitzQuestion, isBrazilianPhoneNumber } = moderation;
+const { getMessageText, matchesOwner, matchesGroupCreator, performGroupAction, handleGroupMessage, handleOwnerPrivateMessage, handleGroupParticipantsUpdate, handleGroupJoinRequest, getCachedGroupMetadata, extractSharedLocation, configureGoutyAlertaClient, isBlitzReport, isBlitzQuestion, isBrazilianPhoneNumber } = moderation;
 const { GoutyAlertaClient, formatNearbyAlerts } = await import('../src/gouty-alerta.js');
 // Simulate an older database: core text/link filters stay on while every
 // media, status and forwarding restriction is forced off for the blitz profile.
@@ -143,6 +143,12 @@ assert.equal(getMessageText({ extendedTextMessage: { text: '!menu' } }), '!menu'
 const ownerMetadata = { participants: [{ id: `${OWNER}@s.whatsapp.net`, phoneNumber: OWNER, admin: 'admin' }] };
 assert.equal(matchesOwner(`${OWNER}@s.whatsapp.net`, ownerMetadata), true);
 assert.equal(matchesOwner('91981448300@s.whatsapp.net', ownerMetadata), true, 'aceita o número nacional de 11 dígitos do proprietário');
+const groupCreatorLidForUnit = '998800001111222233@lid';
+const groupCreatorPnForUnit = '5511987654321@s.whatsapp.net';
+const groupCreatorMetadataForUnit = { owner: groupCreatorLidForUnit, ownerPn: groupCreatorPnForUnit, participants: [] };
+assert.equal(matchesGroupCreator(groupCreatorLidForUnit, groupCreatorMetadataForUnit), true, 'reconhece o criador pelo campo owner mesmo com identificador LID');
+assert.equal(matchesGroupCreator(groupCreatorPnForUnit, groupCreatorMetadataForUnit), true, 'reconhece o criador pelo campo ownerPn quando o remetente chega em PN');
+assert.equal(matchesGroupCreator('5511888777666@s.whatsapp.net', groupCreatorMetadataForUnit), false, 'não confunde outros administradores com o criador');
 
 const botId = '5591888888888@s.whatsapp.net';
 const target = '5511999999999@s.whatsapp.net';
@@ -392,7 +398,55 @@ await handleGroupMessage(ownerBanSocket, {
   message: { extendedTextMessage: { text: '!banir @5511999999999 teste da ADM', contextInfo: { mentionedJid: [target] } } }
 });
 assert.equal(ownerBanCalls.filter(call => call[0] === 'groupParticipantsUpdate').length, ownerBanActionCount, 'outro administrador não recebe permissão para !banir');
-assert.ok(ownerBanCalls.some(call => call[0] === 'sendMessage' && String(call[2]?.text || '').includes('Banir é só com o dono do bot')), 'outro administrador recebe a orientação de que banir é exclusivo do dono');
+assert.ok(ownerBanCalls.some(call => call[0] === 'sendMessage' && String(call[2]?.text || '').includes('criador do grupo ou com o dono configurado')), 'outro administrador recebe a orientação de que banir é exclusivo do dono/criador');
+
+// The actual WhatsApp group creator is also authorized to use !banir. In
+// Baileys 7.x the metadata can expose both owner (@lid) and ownerPn (phone JID).
+// This scenario intentionally has no LID→PN session mapping: `metadata.owner`
+// alone is enough to prove the creator identity, while a different admin stays denied.
+const creatorLid = '998800001111222233@lid';
+const creatorPn = '5511987654321@s.whatsapp.net';
+const targetForCreatorBan = '5511999999998@s.whatsapp.net';
+const targetForCreatorPnBan = '5511999999997@s.whatsapp.net';
+const creatorOtherAdmin = '5511888777667@s.whatsapp.net';
+const creatorBanCalls = [];
+const creatorBanSocket = {
+  ...mockSocket,
+  signalRepository: { lidMapping: { getPNForLID: async () => null } },
+  groupMetadata: async () => ({
+    subject: 'Grupo exclusivo',
+    owner: creatorLid,
+    ownerPn: creatorPn,
+    participants: [
+      { id: botId, admin: 'admin' },
+      { id: creatorLid, admin: 'superadmin' },
+      { id: creatorOtherAdmin, admin: 'admin' },
+      { id: targetForCreatorBan, admin: null },
+      { id: targetForCreatorPnBan, admin: null }
+    ]
+  }),
+  groupParticipantsUpdate: async (...args) => { creatorBanCalls.push(['groupParticipantsUpdate', ...args]); return [{ status: '200' }]; },
+  sendMessage: async (...args) => creatorBanCalls.push(['sendMessage', ...args])
+};
+await handleGroupMessage(creatorBanSocket, {
+  key: { remoteJid: TARGET_GROUP_ID, participant: creatorLid, id: 'creator-ban-by-owner-lid' },
+  message: { extendedTextMessage: { text: '!banir @5511999999998 teste do criador', contextInfo: { mentionedJid: [targetForCreatorBan] } } }
+});
+assert.ok(creatorBanCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[1] === TARGET_GROUP_ID && call[2][0] === targetForCreatorBan && call[3] === 'remove'), 'o criador do grupo consegue executar !banir pela identidade metadata.owner LID sem depender do mapa PN/LID');
+assert.equal(isBanned(TARGET_GROUP_ID, targetForCreatorBan), true, 'banimento do criador do grupo é registrado');
+await handleGroupMessage(creatorBanSocket, {
+  key: { remoteJid: TARGET_GROUP_ID, participant: creatorPn, id: 'creator-ban-by-owner-pn' },
+  message: { extendedTextMessage: { text: '!banir @5511999999997 teste do criador por PN', contextInfo: { mentionedJid: [targetForCreatorPnBan] } } }
+});
+assert.ok(creatorBanCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[1] === TARGET_GROUP_ID && call[2][0] === targetForCreatorPnBan && call[3] === 'remove'), 'o criador também consegue executar !banir por ownerPn, quando a mensagem chega como PN');
+assert.equal(isBanned(TARGET_GROUP_ID, targetForCreatorPnBan), true, 'banimento do criador por ownerPn é registrado');
+const creatorBanActionCount = creatorBanCalls.filter(call => call[0] === 'groupParticipantsUpdate').length;
+await handleGroupMessage(creatorBanSocket, {
+  key: { remoteJid: TARGET_GROUP_ID, participant: creatorOtherAdmin, id: 'creator-other-admin-denied' },
+  message: { extendedTextMessage: { text: '!banir @5511999999998 tentativa de outro ADM', contextInfo: { mentionedJid: [targetForCreatorBan] } } }
+});
+assert.equal(creatorBanCalls.filter(call => call[0] === 'groupParticipantsUpdate').length, creatorBanActionCount, 'outro administrador continua sem permissão mesmo quando o criador é autorizado');
+assert.ok(creatorBanCalls.some(call => call[0] === 'sendMessage' && String(call[2]?.text || '').includes('criador do grupo ou com o dono configurado')), 'outro ADM recebe a mensagem de acesso restrito');
 
 // In the blitz profile, ordinary members may also send media and forwarded reports.
 // A caption with blitz context alerts the team but is not deleted or warned.

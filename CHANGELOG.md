@@ -1,3 +1,12 @@
+## 1.0.17 — Criador do grupo autorizado ao !banir
+
+- O comando manual `!banir` agora aceita somente duas identidades: o proprietário configurado `+55 91 98144-8300` e o criador real do grupo.
+- A identificação do criador usa os metadados atuais de `groupMetadata`: `owner` (LID/JID do criador) e `ownerPn` (telefone pareado, quando disponível).
+- O criador pode ser reconhecido pelo LID diretamente, sem depender de um mapeamento PN/LID na sessão.
+- A identificação de administrador continua separada: ser ADM comum não concede `!banir`.
+- O caminho de autorização continua fechado por padrão: se o WhatsApp não informar `owner`/`ownerPn` ou a identidade não corresponder, o comando é recusado.
+- Testes de regressão cobrem criador via `owner` LID, via `ownerPn`, proprietário configurado, outro administrador negado e execução limitada ao grupo exclusivo.
+
 ## 1.0.16 — Reconhecimento do dono no comando !banir por PN/LID
 
 - Corrigida a autorização do `!banir` no grupo: antes de validar o comando, o bot agora tenta resolver os identificadores `@lid` do remetente para o JID de telefone usando o mapeamento PN/LID da sessão Baileys.

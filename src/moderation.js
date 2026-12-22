@@ -328,9 +328,26 @@ function matchesOwner(jid, metadata) {
   return Boolean(member && isConfiguredOwnerIdentity(member));
 }
 
+export function matchesGroupCreator(jid, metadata) {
+  if (!jid || !metadata) return false;
+  const candidates = Array.isArray(jid) ? jid : [jid];
+  const creatorIdentities = [metadata.owner, metadata.ownerPn].filter(Boolean);
+  // Baileys 7.x may expose the group creator as a LID (`owner`) and, when
+  // available, the paired phone JID (`ownerPn`). Either exact identity is
+  // enough to recognize the creator; unrelated admins never match these fields.
+  return candidates.some(candidate =>
+    creatorIdentities.some(creator => sameParticipant(candidate, creator))
+  );
+}
+
 function isGroupOwnerParticipant(participant, metadata) {
-  if (!participant || !metadata) return false;
-  return [metadata.owner, metadata.ownerPn].filter(Boolean).some(owner => sameParticipant(participant, owner));
+  return matchesGroupCreator(participant, metadata);
+}
+
+function isBanAuthorized(senderIdentity, metadata) {
+  // Manual ban is reserved for the configured bot owner AND the actual
+  // creator of this group, as identified by Baileys group metadata.
+  return matchesOwner(senderIdentity, metadata) || matchesGroupCreator(senderIdentity, metadata);
 }
 
 function isGroupAdminParticipant(participant, metadata) {
@@ -351,7 +368,9 @@ function isBotAdmin(socket, metadata) {
 }
 
 function isAuthorized(socket, metadata, sender) {
-  return matchesOwner(sender, metadata) || isGroupAdminParticipant(findParticipant(metadata, sender), metadata);
+  return matchesOwner(sender, metadata)
+    || matchesGroupCreator(sender, metadata)
+    || isGroupAdminParticipant(findParticipant(metadata, sender), metadata);
 }
 
 async function getMetadata(socket, groupId, force = false) {
@@ -665,7 +684,7 @@ function commandMenu(prefix) {
     `• ${prefix}grupo — ver os dados do grupo`,
     '',
     '*MEMBROS*',
-    `• ${prefix}banir @membro — banir (só o dono do bot)`,
+    `• ${prefix}banir @membro — banir (só o criador do grupo ou o dono configurado)`,
     `• ${prefix}tirar @membro — remover do grupo`,
     `• ${prefix}promover / ${prefix}rebaixar — mexer na ADM`,
     `• ${prefix}aviso @membro motivo — deixar um aviso`,
@@ -699,7 +718,7 @@ function commandMenu(prefix) {
     `• ${prefix}config — ver como tá configurado`,
     '',
     '_Usa a marcação ou responde à mensagem da pessoa. Quem manda o comando precisa ser ADM, e o bot também precisa estar de ADM pra mexer no grupo._',
-    '_ADM e dono ficam fora da moderação automática. O bot só dá aviso; não expulsa ninguém por acumular advertência. O !banir é só do dono do bot._',
+    '_ADM e dono ficam fora da moderação automática. O bot só dá aviso; não expulsa ninguém por acumular advertência. O !banir é só pro criador do grupo ou pro dono configurado._',
     '_Fotos, vídeos, áudios, documentos, localização, figurinha, enquete e encaminhado estão liberados. O anti-link continua ligado._'
   ].join('\n');
 }
@@ -766,7 +785,7 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
     'adicionar', 'pedidos', 'aprovar', 'aceitar', 'recusar', 'rejeitar', 'aprovacao', 'temporarias', 'entrada', 'getInvite', 'alertas'
   ]);
   if (command === 'enviarapk' && !matchesOwner(senderIdentity, metadata)) return reply('⛔ Essa parte é só com o dono do bot, família.');
-  if (['ban', 'banir'].includes(command) && !matchesOwner(senderIdentity, metadata)) return reply('⛔ Banir é só com o dono do bot. A ADM pode cuidar do grupo, mas esse comando é comigo e com ele, fechou?');
+  if (['ban', 'banir'].includes(command) && !isBanAuthorized(senderIdentity, metadata)) return reply('⛔ Banir é só com o criador do grupo ou com o dono configurado do bot. A ADM pode cuidar do resto, fechou?');
   if (adminOnly.has(command) && !authorized) return reply('⛔ Opa, esse comando é só pra ADM. Chama alguém da equipe aí.');
 
   const requiresBotAdmin = new Set([
@@ -780,11 +799,12 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
   if (command === 'ping') return reply('🏓 Tô na área, família. GOUTY GUARD funcionando!');
   if (command === 'mododono' || command === 'dono') {
     const admins = groupAdmins(metadata);
-    return reply(`👑 *MODO DONO / ADM*\nTá tudo certo por aqui.\nADMs reconhecidos: ${admins.length}\nADM e dono ficam de fora da moderação automática.\nBanimento automático: desligado.\n!banir: só o dono do bot usa.\n\nManda !admins pra conferir quem tá de ADM no WhatsApp.`);
+    const creatorStatus = metadata?.owner || metadata?.ownerPn ? 'identificado nos metadados do grupo' : 'não informado pelos metadados atuais';
+    return reply(`👑 *MODO DONO / ADM*\nTá tudo certo por aqui.\nADMs reconhecidos: ${admins.length}\nCriador do grupo: ${creatorStatus}.\nADM e dono ficam de fora da moderação automática.\nBanimento automático: desligado.\n!banir: só o criador do grupo ou o dono configurado usa.\n\nManda !admins pra conferir quem tá de ADM no WhatsApp.`);
   }
   if (command === 'admcheck') {
     const member = findParticipant(metadata, senderIdentity);
-    const senderAdmin = matchesOwner(senderIdentity, metadata) || isGroupAdminParticipant(member, metadata);
+    const senderAdmin = matchesOwner(senderIdentity, metadata) || matchesGroupCreator(senderIdentity, metadata) || isGroupAdminParticipant(member, metadata);
     const senderLabel = member ? `@${bareJid(member.id || member.jid || member.lid || sender)}` : 'não identificado';
     return reply(`🔎 *CONFERE A ADM*\nVocê: ${senderAdmin ? '✅ Tá como ADM' : '❌ Não apareceu como ADM'}\nGOUTY GUARD: ${botAdmin ? '✅ Também tô de ADM' : '❌ Ainda tô sem ADM'}\nConta: ${senderLabel}\n\nSe acabou de ganhar ADM, espera um pouquinho e manda de novo.`);
   }
@@ -821,7 +841,7 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
       antienquete: 'antiPoll', anticontato: 'antiContact', antifigurinha: 'antiSticker',
       antivisualizacaounica: 'antiViewOnce', bemvindo: 'welcome', despedida: 'goodbye'
     };
-    if (!option) return reply(`⚙️ *COMO TÁ A PROTEÇÃO*\n\n${configSummary(config)}\n\nAnti-link: ${prefix}anti-link ligar ou desligar.\nAnti-spam: ${config.maxMessages} mensagens em ${config.floodWindowSeconds}s\nLimite de marcações: ${config.maxMentions}\nAdvertências: só aviso, sem expulsão automática.\n!banir: só o dono do bot.`);
+    if (!option) return reply(`⚙️ *COMO TÁ A PROTEÇÃO*\n\n${configSummary(config)}\n\nAnti-link: ${prefix}anti-link ligar ou desligar.\nAnti-spam: ${config.maxMessages} mensagens em ${config.floodWindowSeconds}s\nLimite de marcações: ${config.maxMentions}\nAdvertências: só aviso, sem expulsão automática.\n!banir: só o criador do grupo ou o dono configurado.`);
     const feature = featureMap[option];
     const enabled = parseToggle(args[1]);
     if (!feature || enabled === null) return reply(`Manda assim: ${prefix}config antilink ligar ou desligar.`);
@@ -841,7 +861,7 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
     const labels = admins.map(p => {
       const jid = p.id || p.jid || p.lid || p.phoneNumber;
       const tags = [];
-      if (isGroupOwnerParticipant(p, metadata)) tags.push('dono do grupo');
+      if (isGroupOwnerParticipant(p, metadata)) tags.push('criador do grupo');
       if (isConfiguredOwnerIdentity(p)) tags.push('proprietário do GOUTY');
       if (String(p.admin || p.role || '').toLowerCase() === 'superadmin' || p.isSuperAdmin === true) tags.push('superadministrador');
       return `• @${bareJid(jid)}${tags.length ? ` — ${tags.join(' / ')}` : ' — administrador'}`;
@@ -1197,6 +1217,7 @@ export async function handleGroupMessage(socket, msg) {
   const sender = senderMember?.id || senderMember?.jid || senderMember?.lid || resolvedSenderCandidates[0];
   const senderIdentity = [...resolvedSenderCandidates, senderMember].filter(Boolean);
   const senderCanBypassModeration = matchesOwner(senderIdentity, metadata)
+    || matchesGroupCreator(senderIdentity, metadata)
     || isGroupAdminParticipant(senderMember, metadata)
     || resolvedSenderCandidates.some(candidate => sameParticipant(candidate, [socket?.user?.id, socket?.user?.lid, socket?.user?.phoneNumber].filter(Boolean)));
 

@@ -1,4 +1,4 @@
-GOUTY GUARD 1.0.16 — GUIA RÁPIDO
+GOUTY GUARD 1.0.17 — GUIA RÁPIDO
 
 MENU: !menu
 ADM: !adm
@@ -70,12 +70,13 @@ POLÍTICA DE MODERAÇÃO
 - Mensagem afirmativa sobre blitz enviada por membro comum marca todos os administradores e o proprietário configurado (91981448300). Pergunta sobre blitz marca somente o proprietário. Mensagens de ADM/dono não geram alerta nem consulta de localização. Cada mensagem distinta pode gerar seu próprio alerta.
 - Localização de membro comum nunca é apagada nem gera advertência; informe sem texto marca todos os ADMs e o dono, pergunta na legenda marca somente o dono e pode consultar o GOUTY ALERTA. Localização enviada por ADM/dono não gera ação.
 - O bot apenas adverte automaticamente; nunca bane/expulsa por quantidade de avisos.
-- !banir é exclusivo do proprietário configurado.
+- !banir só pode ser usado pelo criador do grupo ou pelo proprietário configurado.
 
 POLÍTICA DE MÍDIA
 Todos os tipos de mídia, arquivos, figurinhas, contatos, enquetes, Status e encaminhamentos são sempre liberados. Não existem comandos para bloquear esses formatos.
 
 RESTRIÇÃO DO BANIMENTO
-- !banir @pessoa é exclusivo do proprietário +55 91 98144-8300.
-- O bot resolve PN/LID do remetente antes de conferir o proprietário, mesmo quando a mensagem chega como @lid.
-- Outros administradores podem cuidar das demais funções de ADM, mas não podem usar !banir.
+- !banir @pessoa só pode ser usado pelo criador do grupo (metadados WhatsApp `owner`/`ownerPn`) ou pelo proprietário configurado +55 91 98144-8300.
+- O criador é reconhecido mesmo quando o WhatsApp entrega seu identificador como @lid; o bot compara `owner` e `ownerPn` dos metadados atualizados.
+- Ser administrador não libera o comando. Outros ADMs continuam sem permissão para banir.
+- Se os metadados não identificarem o criador, o bot nega o comando por segurança.

@@ -1,4 +1,4 @@
-GOUTY GUARD 1.0.16 — PROJETO INDEPENDENTE
+GOUTY GUARD 1.0.17 — PROJETO INDEPENDENTE
 
 Esta pasta é o código completo do bot, pronto para ser publicado no GitHub ou instalado separadamente.
 Ela é byte a byte equivalente à pasta bot-template/ desta distribuição.
@@ -34,4 +34,4 @@ POLÍTICA DE MÍDIA: nenhum tipo de mídia, Status, anexo ou encaminhamento é b
 
 Todos os tipos de mídia, anexos, Status, enquetes, contatos, figurinhas e encaminhamentos ficam liberados. Links não autorizados em textos ou legendas continuam sujeitos ao anti-link.
 
-BANIMENTO EXCLUSIVO DO DONO: !banir só é liberado para +55 91 98144-8300. Se o WhatsApp entregar a mensagem no grupo somente como @lid, o bot tenta resolver o telefone pelo mapeamento LID→PN da sessão antes de autorizar. Outros ADMs continuam sem acesso ao comando.
+BANIMENTO EXCLUSIVO: !banir só é liberado para o criador real do grupo (metadados Baileys `owner`/`ownerPn`) ou para o proprietário configurado +55 91 98144-8300. O reconhecimento do criador considera o próprio LID do campo `owner` e o telefone `ownerPn`; outros ADMs continuam sem acesso ao comando. Se o metadado do criador estiver ausente ou não corresponder ao remetente, o bot nega o comando por segurança.
