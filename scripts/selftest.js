@@ -13,7 +13,7 @@ const {
   TARGET_GROUP_ID, isTargetGroup
 } = store;
 const moderation = await import('../src/moderation.js');
-const { getMessageText, matchesOwner, performGroupAction, handleGroupMessage, handleOwnerPrivateMessage, handleGroupParticipantsUpdate, handleGroupJoinRequest, getCachedGroupMetadata, extractSharedLocation, configureGoutyAlertaClient, isBlitzReport, isBlitzQuestion } = moderation;
+const { getMessageText, matchesOwner, performGroupAction, handleGroupMessage, handleOwnerPrivateMessage, handleGroupParticipantsUpdate, handleGroupJoinRequest, getCachedGroupMetadata, extractSharedLocation, configureGoutyAlertaClient, isBlitzReport, isBlitzQuestion, isBrazilianPhoneNumber } = moderation;
 const { GoutyAlertaClient, formatNearbyAlerts } = await import('../src/gouty-alerta.js');
 // Simulate an older database: core text/link filters stay on while every
 // media, status and forwarding restriction is forced off for the blitz profile.
@@ -22,7 +22,7 @@ fs.mkdirSync(process.env.GOUTY_DATA_DIR, { recursive: true });
 fs.writeFileSync(path.join(process.env.GOUTY_DATA_DIR, 'gouty.json'), JSON.stringify({
   version: 3,
   settings: { moderationDefaultsVersion: 1, ownerSelectedGroup: legacyGroupId },
-  groups: { [legacyGroupId]: { active: false, features: { antiLink: false, antiMedia: true, antiForward: true, antiStatus: true, antiPoll: true, antiContact: true, antiSticker: true, antiViewOnce: true, antiWords: true } } },
+  groups: { [legacyGroupId]: { active: false, welcomeText: 'Bem-vindo(a), @membro! Leia as regras do grupo.', goodbyeText: 'Até mais, @membro!', rules: 'Respeite os participantes e os administradores. Não envie spam, links não autorizados ou conteúdo ofensivo.', features: { antiLink: false, antiMedia: true, antiForward: true, antiStatus: true, antiPoll: true, antiContact: true, antiSticker: true, antiViewOnce: true, antiWords: true } } },
   strikes: {}, bans: {}, mutes: {}, logs: []
 }));
 initStore();
@@ -37,6 +37,9 @@ assert.equal(migratedGroup.features.antiMedia, false, 'migração desliga anti-m
 assert.equal(migratedGroup.features.antiForward, false, 'migração desliga anti-encaminhado');
 for (const feature of ['antiStatus', 'antiPoll', 'antiContact', 'antiSticker', 'antiViewOnce']) assert.equal(migratedGroup.features[feature], false, `migração desliga ${feature}`);
 assert.equal(migratedGroup.features.antiWords, false, 'migração desliga filtro de palavras');
+assert.equal(migratedGroup.welcomeText, 'Salve, @membro! Chega junto e fica à vontade, só respeita a rapaziada.', 'migração atualiza boas-vindas antigas sem mexer nas personalizadas');
+assert.equal(migratedGroup.goodbyeText, 'Já foi, @membro. Se cuida!', 'migração atualiza despedida padrão antiga');
+assert.ok(migratedGroup.rules.includes('Salve, família!'), 'migração atualiza regras padrão antigas');
 
 const { classifyDisconnect, reconnectDelay, normalizePhone, isValidPhone } = await import('../src/connection-policy.js');
 const reasons = { loggedOut: 401, restartRequired: 515, connectionReplaced: 440, badSession: 500, multideviceMismatch: 411, forbidden: 403 };
@@ -50,6 +53,12 @@ assert.equal(reconnectDelay(0, 'restart_required'), 800);
 assert.equal(normalizePhone('+55 (91) 99999-9999'), '5591999999999');
 assert.equal(isValidPhone('5591999999999'), true);
 assert.equal(isValidPhone('abc'), false);
+assert.equal(isBrazilianPhoneNumber('+55 (91) 98144-8300'), true, 'aceita telefone brasileiro com DDI +55 e DDD válido');
+assert.equal(isBrazilianPhoneNumber('5591981448300@s.whatsapp.net'), true, 'aceita o formato PN que o WhatsApp entrega sem o sinal de +');
+assert.equal(isBrazilianPhoneNumber('14155552671@s.whatsapp.net'), false, 'rejeita telefone com DDI estrangeiro');
+assert.equal(isBrazilianPhoneNumber('5590181448300'), false, 'rejeita DDD que não existe no Brasil');
+assert.equal(isBrazilianPhoneNumber('91981448300'), false, 'não aceita número nacional sem DDI +55');
+assert.equal(isBrazilianPhoneNumber('123456789012345@lid'), false, 'nunca interpreta dígitos de LID como número de telefone');
 
 const OWNER = '5591981448300';
 assert.equal(getStore().settings.ownerNumber, OWNER, 'proprietário é configurado na distribuição solicitada');
@@ -101,15 +110,15 @@ assert.equal(alertaResult.count, 1, 'devolve somente alertas no raio');
 assert.equal(alertaResult.alerts[0].distanceMeters, 20);
 assert.equal(alertaResult.alerts[0].ad, 'Avenida de teste');
 assert.ok(formatNearbyAlerts(alertaResult, 10).includes('Blitz') && formatNearbyAlerts(alertaResult, 10).includes('Avenida de teste'));
-assert.ok(formatNearbyAlerts({ alerts: [] }).includes('Nenhum alerta público ativo'));
+assert.ok(formatNearbyAlerts({ alerts: [] }).includes('não apareceu nenhum aviso público ativo'));
 const missingTokenClient = new GoutyAlertaClient({ apiBase: 'https://alerta-teste.invalid/api.php', apiToken: '', fetchImpl: mockAlertaFetch, minIntervalMs: 0 });
 await assert.rejects(missingTokenClient.query(-1.455, -48.49, 10), /GOUTY_ALERTA_API_TOKEN/);
 const badKeyClient = new GoutyAlertaClient({
   apiBase: 'https://alerta-teste.invalid/api.php', apiToken: apiKey, minIntervalMs: 0,
   fetchImpl: async () => ({ ok: false, status: 401, text: async () => JSON.stringify({ code: 'bot_unauthorized', error: 'Chave inválida' }) })
 });
-await assert.rejects(badKeyClient.query(-1.455, -48.49, 10), /não confere com a chave/i);
-await assert.rejects(alertaClientTest.query(999, 999, 10), /coordenadas válidas/);
+await assert.rejects(badKeyClient.query(-1.455, -48.49, 10), /não bate com a que tá no GOUTY ALERTA/i);
+await assert.rejects(alertaClientTest.query(999, 999, 10), /ler as coordenadas dessa localização/i);
 await assert.rejects(alertaClientTest.query(-1.455, -48.49, 5), /raio fixo de 10 km/);
 
 const member = '5511999999999@s.whatsapp.net';
@@ -211,7 +220,7 @@ const privateMessage = (conversation, sender = ownerPv) => ({
   message: { conversation }
 });
 await handleOwnerPrivateMessage(mockSocket, privateMessage('!grupos'));
-assert.equal(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === ownerPv && String(call[2]?.text || '').includes('GRUPO EXCLUSIVO DO GOUTY GUARD')), true, 'o dono recebe a lista de grupos no PV');
+assert.equal(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === ownerPv && String(call[2]?.text || '').includes('GRUPO FIXO DO GOUTY GUARD')), true, 'o dono recebe a lista de grupos no PV');
 await handleOwnerPrivateMessage(mockSocket, privateMessage('!grupo 1'));
 assert.equal(getStore().settings.ownerSelectedGroup, groupId, 'a seleção do grupo é salva');
 const closeCallsBeforePv = actionCalls.filter(call => call[0] === 'groupSettingUpdate' && call[1] === groupId && call[2] === 'announcement').length;
@@ -243,7 +252,7 @@ await handleOwnerPrivateMessage(lidPvSocket, {
   key: { remoteJid: ownerLid, fromMe: false },
   message: { conversation: '!grupos' }
 });
-assert.ok(lidPvCalls.some(call => call[0] === 'sendMessage' && call[1] === ownerPn && String(call[2]?.text || '').includes('GRUPO EXCLUSIVO DO GOUTY GUARD')), 'PV com @lid resolve o proprietário e responde no PN quando a sessão conhece o mapeamento');
+assert.ok(lidPvCalls.some(call => call[0] === 'sendMessage' && call[1] === ownerPn && String(call[2]?.text || '').includes('GRUPO FIXO DO GOUTY GUARD')), 'PV com @lid resolve o proprietário e responde no PN quando a sessão conhece o mapeamento');
 
 // senderPn é considerado mesmo quando remoteJidAlt e o mapeamento não vêm no evento.
 const senderPnCalls = [];
@@ -270,7 +279,7 @@ await handleOwnerPrivateMessage(freshSelectionSocket, privateMessage('!grupo 1')
 assert.equal(targetMetadataFetches, 1, '!grupo 1 consulta somente o grupo fixo e nunca enumera outros grupos');
 const otherGroupSelectionCalls = [];
 await handleOwnerPrivateMessage({ ...freshSelectionSocket, sendMessage: async (...args) => otherGroupSelectionCalls.push(args) }, privateMessage('!grupo 120363000000000099@g.us'));
-assert.ok(otherGroupSelectionCalls.some(call => String(call[1]?.text || '').includes('Grupo não autorizado')), 'o controle privado rejeita qualquer ID diferente do grupo fixo');
+assert.ok(otherGroupSelectionCalls.some(call => String(call[1]?.text || '').includes('grupo não tá liberado')), 'o controle privado rejeita qualquer ID diferente do grupo fixo');
 
 // A configuração da consulta de alertas não exige que o próprio bot seja ADM.
 const alertaConfigGroup = '120363000000000020@g.us';
@@ -367,7 +376,7 @@ await handleGroupMessage(mockSocket, {
 });
 assert.equal(getStrikes(mediaAllowedGroup, target).length, memberMediaWarningsBefore, 'membro comum não recebe advertência por foto nem encaminhamento no perfil de blitz');
 assert.equal(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === mediaAllowedGroup && ['member-blitz-photo','member-forwarded-report'].includes(call[2]?.delete?.id)), false, 'fotos e encaminhamentos de membro comum são preservados');
-assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === mediaAllowedGroup && String(call[2]?.text || '').includes('POSSÍVEL INFORME DE BLITZ')), 'legenda da foto da blitz marca a equipe para verificar');
+assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === mediaAllowedGroup && String(call[2]?.text || '').includes('CHEGOU INFORME DE BLITZ')), 'legenda da foto da blitz marca a equipe para verificar');
 
 // A burst of blitz photos and forwarded reports is evidence sharing, not spam.
 // It must not receive warnings from anti-repeat or anti-flood.
@@ -444,12 +453,12 @@ await handleGroupMessage(mockSocket, {
   key: { remoteJid: portugueseGroup, participant: `${OWNER}@s.whatsapp.net` },
   message: { conversation: '!admins' }
 });
-assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === portugueseGroup && String(call[2]?.text || '').includes('ADMINISTRADORES IDENTIFICADOS')), '!admins lista administradores reconhecidos');
+assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === portugueseGroup && String(call[2]?.text || '').includes('ADMs DO GRUPO')), '!admins lista administradores reconhecidos');
 await handleGroupMessage(mockSocket, {
   key: { remoteJid: portugueseGroup, participant: `${OWNER}@s.whatsapp.net` },
   message: { conversation: '!modo-dono' }
 });
-assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === portugueseGroup && String(call[2]?.text || '').includes('MODO DONO / ADMINISTRADORES')), '!modo-dono informa o modo de proteção ativo');
+assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === portugueseGroup && String(call[2]?.text || '').includes('MODO DONO / ADM')), '!modo-dono informa o modo de proteção ativo');
 
 // All media/status formats remain allowed, even if an old panel/database tries
 // to turn their filters on. No media type is deleted or warned by this profile.
@@ -525,7 +534,7 @@ await handleGroupMessage(mockSocket, {
   key: { remoteJid: blitzReportGroup, participant: target, id: 'blitz-report-1' },
   message: { extendedTextMessage: { text: 'Pessoal, blitz na avenida de teste, perto do posto.' } }
 });
-const blitzNotice = actionCalls.find(call => call[0] === 'sendMessage' && call[1] === blitzReportGroup && String(call[2]?.text || '').includes('POSSÍVEL INFORME DE BLITZ'));
+const blitzNotice = actionCalls.find(call => call[0] === 'sendMessage' && call[1] === blitzReportGroup && String(call[2]?.text || '').includes('CHEGOU INFORME DE BLITZ'));
 assert.ok(blitzNotice, 'mensagem sobre blitz gera aviso de verificação');
 assert.ok(blitzNotice[2].mentions?.includes(`${OWNER}@s.whatsapp.net`), 'informe afirmativo marca o dono configurado');
 assert.ok(blitzNotice[2].mentions?.includes(admin), 'informe afirmativo marca os outros administradores');
@@ -575,7 +584,7 @@ await handleGroupMessage(mockSocket, {
   key: { remoteJid: blitzQuestionGroup, participant: target, id: 'blitz-question-1' },
   message: { conversation: 'Alguém sabe se tem blitz na avenida?' }
 });
-const questionNotice = actionCalls.slice(questionCallsStart).find(call => call[0] === 'sendMessage' && call[1] === blitzQuestionGroup && String(call[2]?.text || '').includes('PERGUNTA SOBRE POSSÍVEL BLITZ'));
+const questionNotice = actionCalls.slice(questionCallsStart).find(call => call[0] === 'sendMessage' && call[1] === blitzQuestionGroup && String(call[2]?.text || '').includes('PERGUNTARAM SOBRE BLITZ'));
 assert.ok(questionNotice, 'pergunta sobre blitz gera aviso específico');
 assert.deepEqual(questionNotice[2].mentions, [`${OWNER}@s.whatsapp.net`], 'pergunta marca exclusivamente o dono 91981448300');
 assert.ok(String(questionNotice[2].text || '').includes(`@${OWNER}`), 'pergunta inclui a menção visível do dono');
@@ -597,14 +606,14 @@ await handleGroupMessage(mockSocket, {
   key: { remoteJid: blitzReportGroup, participant: target, id: 'blitz-report-2' },
   message: { conversation: 'PRF fazendo fiscalização de trânsito perto da rodovia.' }
 });
-assert.equal(actionCalls.filter(call => call[0] === 'sendMessage' && call[1] === blitzReportGroup && String(call[2]?.text || '').includes('POSSÍVEL INFORME DE BLITZ')).length, 2, 'cada informe diferente gera sua própria marcação da equipe');
+assert.equal(actionCalls.filter(call => call[0] === 'sendMessage' && call[1] === blitzReportGroup && String(call[2]?.text || '').includes('CHEGOU INFORME DE BLITZ')).length, 2, 'cada informe diferente gera sua própria marcação da equipe');
 
 const blitzLinkGroup = '120363000000000044@g.us';
 await handleGroupMessage(mockSocket, {
   key: { remoteJid: blitzLinkGroup, participant: target, id: 'blitz-report-with-link' },
   message: { conversation: 'Possível blitz neste link: https://site-teste.example/aviso' }
 });
-assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === blitzLinkGroup && String(call[2]?.text || '').includes('POSSÍVEL INFORME DE BLITZ')), 'a equipe é marcada mesmo quando o informe também contém um link');
+assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === blitzLinkGroup && String(call[2]?.text || '').includes('CHEGOU INFORME DE BLITZ')), 'a equipe é marcada mesmo quando o informe também contém um link');
 assert.ok(actionCalls.some(call => call[0] === 'sendMessage' && call[1] === blitzLinkGroup && call[2]?.delete?.id === 'blitz-report-with-link'), 'a detecção de blitz não cria exceção para links proibidos');
 
 // Uma localização compartilhada dispara a consulta sem ser apagada ou advertida.
@@ -649,7 +658,7 @@ await handleGroupMessage(mockSocket, {
   key: { remoteJid: groupAdminGroup, participant: `${OWNER}@s.whatsapp.net` },
   message: { conversation: '!pedidos' }
 });
-assert.equal(actionCalls.some(call => call[0] === 'sendMessage' && String(call[2]?.text || '').includes('PEDIDOS DE ENTRADA')), true, 'lista de pedidos de entrada é apresentada');
+assert.equal(actionCalls.some(call => call[0] === 'sendMessage' && String(call[2]?.text || '').includes('PEDIDOS PRA ENTRAR')), true, 'lista de pedidos de entrada é apresentada');
 await handleGroupMessage(mockSocket, {
   key: { remoteJid: groupAdminGroup, participant: `${OWNER}@s.whatsapp.net` },
   message: { extendedTextMessage: { text: '!aprovar @5511999999999', contextInfo: { mentionedJid: [target] } } }
@@ -763,6 +772,117 @@ const joinSocket = { groupRequestParticipantsUpdate: async (id, participants, ac
 await handleGroupJoinRequest(joinSocket, { id: bannedJoinGroup, participant: target });
 assert.equal(rejectedJoin, true, 'solicitação de entrada de usuário banido é recusada');
 
+// Brazilian-only entry policy: foreign numbers are removed on add and refused
+// at the join-request stage. Valid Brazilian numbers remain untouched.
+const foreignEntryGroup = '120363000000000071@g.us';
+const foreignPn = '447700900123@s.whatsapp.net';
+const foreignCalls = [];
+const foreignSocket = {
+  ...mockSocket,
+  groupMetadata: async () => ({ participants: [
+    { id: botId, admin: 'admin' },
+    { id: foreignPn, phoneNumber: '447700900123', admin: null }
+  ] }),
+  groupParticipantsUpdate: async (...args) => { foreignCalls.push(['groupParticipantsUpdate', ...args]); return [{ status: '200' }]; },
+  sendMessage: async (...args) => foreignCalls.push(['sendMessage', ...args])
+};
+await handleGroupParticipantsUpdate(foreignSocket, {
+  id: foreignEntryGroup,
+  action: 'add',
+  participants: [{ id: foreignPn, phoneNumber: '447700900123' }]
+});
+assert.ok(foreignCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[1] === foreignEntryGroup && call[2][0] === foreignPn && call[3] === 'remove'), 'número estrangeiro é removido assim que entra');
+assert.ok(foreignCalls.some(call => call[0] === 'sendMessage' && call[1] === foreignEntryGroup && String(call[2]?.text || '').includes('não aceitamos spam ou números fora do Brasil')), 'grupo recebe o aviso sobre números de fora do Brasil');
+
+const brazilEntryGroup = '120363000000000072@g.us';
+const brazilCalls = [];
+const brazilPn = '5591981448300@s.whatsapp.net';
+const brazilSocket = {
+  ...mockSocket,
+  groupMetadata: async () => ({ participants: [
+    { id: botId, admin: 'admin' },
+    { id: brazilPn, phoneNumber: '5591981448300', admin: null }
+  ] }),
+  groupParticipantsUpdate: async (...args) => { brazilCalls.push(['groupParticipantsUpdate', ...args]); return [{ status: '200' }]; },
+  sendMessage: async (...args) => brazilCalls.push(['sendMessage', ...args])
+};
+await handleGroupParticipantsUpdate(brazilSocket, {
+  id: brazilEntryGroup,
+  action: 'add',
+  participants: [{ id: brazilPn, phoneNumber: '5591981448300' }]
+});
+assert.equal(brazilCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[3] === 'remove'), false, 'número brasileiro com DDI +55 permanece no grupo');
+
+const invalidDddGroup = '120363000000000076@g.us';
+const invalidDddCalls = [];
+const invalidDddPn = '5590181448300@s.whatsapp.net';
+const invalidDddSocket = {
+  ...mockSocket,
+  groupMetadata: async () => ({ participants: [
+    { id: botId, admin: 'admin' },
+    { id: invalidDddPn, phoneNumber: '5590181448300', admin: null }
+  ] }),
+  groupParticipantsUpdate: async (...args) => { invalidDddCalls.push(['groupParticipantsUpdate', ...args]); return [{ status: '200' }]; },
+  sendMessage: async (...args) => invalidDddCalls.push(['sendMessage', ...args])
+};
+await handleGroupParticipantsUpdate(invalidDddSocket, {
+  id: invalidDddGroup,
+  action: 'add',
+  participants: [{ id: invalidDddPn, phoneNumber: '5590181448300' }]
+});
+assert.ok(invalidDddCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[2][0] === invalidDddPn && call[3] === 'remove'), 'número com prefixo +55, mas DDD não brasileiro, também é removido');
+
+const foreignLid = '123456789012345@lid';
+const foreignLidGroup = '120363000000000073@g.us';
+const lidForeignCalls = [];
+const foreignLidSocket = {
+  ...mockSocket,
+  groupMetadata: async () => ({ participants: [
+    { id: botId, admin: 'admin' },
+    { id: foreignLid, phoneNumber: '447700900123', admin: null }
+  ] }),
+  groupParticipantsUpdate: async (...args) => { lidForeignCalls.push(['groupParticipantsUpdate', ...args]); return [{ status: '200' }]; },
+  sendMessage: async (...args) => lidForeignCalls.push(['sendMessage', ...args])
+};
+await handleGroupParticipantsUpdate(foreignLidSocket, {
+  id: foreignLidGroup,
+  action: 'add',
+  participants: [{ id: foreignLid, phoneNumber: '447700900123' }]
+});
+assert.ok(lidForeignCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[2][0] === foreignLid && call[3] === 'remove'), 'LID acompanhado de phoneNumber estrangeiro também é removido');
+
+const unknownLidGroup = '120363000000000074@g.us';
+const unknownLidCalls = [];
+const unknownLid = '987654321098765@lid';
+const unknownLidSocket = {
+  ...mockSocket,
+  signalRepository: { lidMapping: { getPNForLID: async () => null } },
+  groupMetadata: async () => ({ participants: [
+    { id: botId, admin: 'admin' },
+    { id: unknownLid, admin: null }
+  ] }),
+  groupParticipantsUpdate: async (...args) => unknownLidCalls.push(['groupParticipantsUpdate', ...args]),
+  sendMessage: async (...args) => unknownLidCalls.push(['sendMessage', ...args])
+};
+updateGroupConfig(unknownLidGroup, { features: { welcome: true } });
+await handleGroupParticipantsUpdate(unknownLidSocket, { id: unknownLidGroup, action: 'add', participants: [unknownLid] });
+assert.equal(unknownLidCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[3] === 'remove'), false, 'LID sem número resolvido não é expulso por suposição');
+assert.equal(unknownLidCalls.some(call => call[0] === 'sendMessage' && /Salve,|Bem-vindo/i.test(String(call[2]?.text || ''))), false, 'LID sem número resolvido não recebe boas-vindas como se o DDI tivesse sido conferido');
+
+const foreignRequestGroup = '120363000000000075@g.us';
+const foreignRequestCalls = [];
+const foreignRequestSocket = {
+  groupRequestParticipantsUpdate: async (...args) => { foreignRequestCalls.push(['groupRequestParticipantsUpdate', ...args]); return [{ status: '200' }]; },
+  sendMessage: async (...args) => foreignRequestCalls.push(['sendMessage', ...args])
+};
+await handleGroupJoinRequest(foreignRequestSocket, {
+  id: foreignRequestGroup,
+  participant: '998877665544332211@lid',
+  participantPn: foreignPn
+});
+assert.ok(foreignRequestCalls.some(call => call[0] === 'groupRequestParticipantsUpdate' && call[1] === foreignRequestGroup && call[3] === 'reject'), 'pedido de entrada com PN estrangeiro é recusado antes da entrada');
+assert.ok(foreignRequestCalls.some(call => call[0] === 'sendMessage' && String(call[2]?.text || '').includes('não aceitamos spam ou números fora do Brasil')), 'o grupo recebe aviso quando um pedido estrangeiro é recusado');
+
 let privateMetadataCalls = 0;
 await handleGroupMessage({ groupMetadata: async () => { privateMetadataCalls += 1; } }, {
   key: { remoteJid: '5511999999999@s.whatsapp.net', participant: member },
@@ -800,7 +920,7 @@ await handleGroupMessage(denialSocket, {
   message: { conversation: '!close' }
 });
 assert.equal(denialCalls.some(call => call[0] === 'groupSettingUpdate'), false, 'membro comum não executa comandos ADM');
-assert.ok(denialCalls.some(call => call[0] === 'sendMessage' && String(call[2]?.text || '').includes('exclusivo dos administradores')), 'membro comum recebe mensagem explicando a falta de permissão');
+assert.ok(denialCalls.some(call => call[0] === 'sendMessage' && String(call[2]?.text || '').includes('só pra ADM')), 'membro comum recebe mensagem explicando a falta de permissão');
 
 await store.saveStore();
 fs.rmSync(process.env.GOUTY_DATA_DIR, { recursive: true, force: true });

@@ -49,7 +49,7 @@ const FALLBACK_CONFIG = {
   botName: 'GOUTY GUARD',
   prefix: '!',
   defaultFeatures: BASE_FEATURES,
-  defaultRules: 'Respeite os participantes e os administradores. Não envie spam, links não autorizados ou conteúdo ofensivo.',
+  defaultRules: 'Salve, família! Respeita a rapaziada e a ADM. Sem spam, link sem autorização ou falta de respeito. Na moral, mantém o grupo no papo certo.',
   defaultMaxMessages: 6,
   defaultFloodWindowSeconds: 8,
   defaultMaxMentions: 8,
@@ -123,8 +123,8 @@ const defaultGroup = () => ({
   botIsAdmin: false,
   features: { ...BOT_CONFIG.defaultFeatures },
   rules: BOT_CONFIG.defaultRules,
-  welcomeText: 'Bem-vindo(a), @membro! Leia as regras do grupo.',
-  goodbyeText: 'Até mais, @membro!',
+  welcomeText: 'Salve, @membro! Chega junto e fica à vontade, só respeita a rapaziada.',
+  goodbyeText: 'Já foi, @membro. Se cuida!',
   blockedWords: [],
   allowedDomains: [],
   allowedLinks: [],
@@ -144,7 +144,7 @@ const defaults = () => ({
     botName: BOT_CONFIG.botName,
     prefix: BOT_CONFIG.prefix,
     ownerSelectedGroup: BOT_CONFIG.targetGroupId,
-    moderationDefaultsVersion: 2
+    moderationDefaultsVersion: 3
   },
   groups: {},
   strikes: {},
@@ -182,7 +182,7 @@ export function initStore() {
       state.mutes ||= {};
       state.logs ||= [];
       const previousModerationDefaultsVersion = Number(loaded.settings?.moderationDefaultsVersion || 0);
-      if (previousModerationDefaultsVersion < 2) {
+      if (previousModerationDefaultsVersion < 3) {
         for (const group of Object.values(state.groups)) {
           if (!group || typeof group !== 'object') continue;
           if (previousModerationDefaultsVersion < 1 || typeof group.active !== 'boolean') group.active = true;
@@ -194,9 +194,13 @@ export function initStore() {
           for (const feature of OPTIONAL_FEATURES_DISABLED_BY_DEFAULT) group.features[feature] = false;
           for (const feature of MEDIA_RESTRICTIONS_ALWAYS_OFF) group.features[feature] = false;
           if (group.features.goutyAlerts === undefined) group.features.goutyAlerts = true;
+          // Replace only untouched stock copy; preserve messages customized by the group ADM.
+          if (group.welcomeText === 'Bem-vindo(a), @membro! Leia as regras do grupo.') group.welcomeText = 'Salve, @membro! Chega junto e fica à vontade, só respeita a rapaziada.';
+          if (group.goodbyeText === 'Até mais, @membro!') group.goodbyeText = 'Já foi, @membro. Se cuida!';
+          if (group.rules === 'Respeite os participantes e os administradores. Não envie spam, links não autorizados ou conteúdo ofensivo.') group.rules = BOT_CONFIG.defaultRules;
         }
       }
-      state.settings.moderationDefaultsVersion = 2;
+      state.settings.moderationDefaultsVersion = 3;
       state.version = 4;
       persistSync();
     } catch (error) {

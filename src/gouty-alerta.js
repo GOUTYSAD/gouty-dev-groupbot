@@ -42,10 +42,10 @@ function safeJson(text) {
 
 function makeHttpError(status, payload) {
   const messages = {
-    bot_not_configured: 'O GOUTY ALERTA ainda não recebeu a chave privada do GOUTY GUARD. Configure a mesma chave no config.php do ALERTA e no .env do Termux.',
-    bot_unauthorized: 'A chave do GOUTY GUARD não confere com a chave configurada no GOUTY ALERTA.',
-    bad_position: 'A localização enviada não é válida.',
-    rate_limited: 'Muitas consultas ao GOUTY ALERTA. Aguarde um pouco.'
+    bot_not_configured: 'O GOUTY ALERTA ainda não tá com a chave do GOUTY GUARD configurada. Confere se a mesma chave tá no config.php do ALERTA e no .env do bot.',
+    bot_unauthorized: 'A chave do GOUTY GUARD não bate com a que tá no GOUTY ALERTA. Confere as duas configurações.',
+    bad_position: 'Essa localização não veio certinha. Manda a localização de novo pra eu conferir.',
+    rate_limited: 'Teve consulta demais no GOUTY ALERTA agora. Dá um tempinho e tenta de novo.'
   };
   const code = String(payload?.code || 'api_error');
   const error = new Error(messages[code] || String(payload?.error || payload?.message || `GOUTY ALERTA respondeu HTTP ${status}.`));
@@ -78,9 +78,9 @@ export class GoutyAlertaClient {
 
   async request(body) {
     if (!TOKEN_RE.test(this.apiToken)) {
-      throw new Error('Configure GOUTY_ALERTA_API_TOKEN no arquivo .env do GOUTY GUARD e a mesma chave em config.php no GOUTY ALERTA.');
+      throw new Error('Falta configurar a chave GOUTY_ALERTA_API_TOKEN no .env do bot e a mesma chave no config.php do GOUTY ALERTA.');
     }
-    if (typeof this.fetchImpl !== 'function') throw new Error('Este Node.js não disponibilizou o recurso de internet (fetch). Atualize o Node.js.');
+    if (typeof this.fetchImpl !== 'function') throw new Error('Esse Node.js não liberou o recurso de internet (fetch). Atualiza o Node.js pra continuar.');
     await this.waitTurn();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -92,7 +92,7 @@ export class GoutyAlertaClient {
           'Content-Type': 'application/json',
           'X-GA-App': '1',
           'X-GA-BOT-TOKEN': this.apiToken,
-          'User-Agent': 'GOUTY-GUARD/1.0.14'
+          'User-Agent': 'GOUTY-GUARD/1.0.15'
         },
         body: JSON.stringify(body),
         signal: controller.signal,
@@ -103,9 +103,9 @@ export class GoutyAlertaClient {
       if (!response.ok || !payload || payload.error) throw makeHttpError(response.status || 502, payload);
       return payload;
     } catch (error) {
-      if (error.name === 'AbortError') throw new Error('A consulta ao GOUTY ALERTA demorou demais. Tente novamente.');
+      if (error.name === 'AbortError') throw new Error('A consulta ao GOUTY ALERTA demorou demais. Tenta de novo daqui a pouco.');
       if (error.status) throw error;
-      throw new Error(`Não foi possível acessar o GOUTY ALERTA: ${error.message || 'verifique a internet.'}`);
+      throw new Error(`Não consegui acessar o GOUTY ALERTA: ${error.message || 'confere a internet.'}`);
     } finally {
       clearTimeout(timer);
     }
@@ -115,8 +115,8 @@ export class GoutyAlertaClient {
     const latitude = Number(lat);
     const longitude = Number(lng);
     const radius = Number(radiusKm);
-    if (!validCoordinates(latitude, longitude)) throw new Error('A localização recebida não contém coordenadas válidas.');
-    if (radius !== DEFAULT_RADIUS_KM) throw new Error('O GOUTY GUARD consulta alertas em um raio fixo de 10 km.');
+    if (!validCoordinates(latitude, longitude)) throw new Error('Não consegui ler as coordenadas dessa localização. Manda de novo pra conferir.');
+    if (radius !== DEFAULT_RADIUS_KM) throw new Error('O GOUTY GUARD consulta os avisos num raio fixo de 10 km.');
 
     const response = await this.request({ lat: latitude, lng: longitude });
     const now = Date.now();
@@ -162,12 +162,12 @@ function formatAge(timestamp) {
 export function formatNearbyAlerts(result, radiusKm = DEFAULT_RADIUS_KM) {
   const alerts = Array.isArray(result?.alerts) ? result.alerts : [];
   if (!alerts.length) {
-    return `📍 *GOUTY ALERTA — RAIO DE ${radiusKm} KM*\n\n✅ Nenhum alerta público ativo foi encontrado perto desta localização.\n\n🔎 Consulta realizada no GOUTY ALERTA.`;
+    return `📍 *GOUTY ALERTA — RAIO DE ${radiusKm} KM*\n\n✅ Por aqui não apareceu nenhum aviso público ativo perto dessa localização.\n\n🔎 Consulta feita no GOUTY ALERTA.`;
   }
 
   const lines = [
     `📍 *GOUTY ALERTA — RAIO DE ${radiusKm} KM*`,
-    `🔎 ${alerts.length} alerta(s) ativo(s) encontrado(s) perto desta localização:`,
+    `🔎 Achei ${alerts.length} aviso(s) ativo(s) perto dessa localização:`,
     ''
   ];
   const shown = alerts.slice(0, 10);
@@ -183,7 +183,7 @@ export function formatNearbyAlerts(result, radiusKm = DEFAULT_RADIUS_KM) {
     lines.push('');
   });
   if (alerts.length > shown.length) lines.push(`… e mais ${alerts.length - shown.length} alerta(s) na região.`, '');
-  lines.push('Dados consultados no *GOUTY ALERTA*.');
+  lines.push('Consulta feita no *GOUTY ALERTA*. Confere as informações antes de compartilhar como confirmadas.');
   return lines.join('\n').trim();
 }
 

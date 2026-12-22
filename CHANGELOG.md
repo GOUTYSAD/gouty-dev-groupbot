@@ -1,3 +1,12 @@
+## 1.0.15 — Entrada só para números brasileiros e mensagens mais naturais
+
+- Ao entrar ou pedir entrada, o número é conferido pelo DDI +55, DDD brasileiro válido e formato de telefone nacional.
+- Números estrangeiros ou fora do padrão brasileiro são removidos do grupo ou têm o pedido de entrada recusado.
+- O grupo recebe o aviso: “Aqui não aceitamos spam ou números fora do Brasil. Só entra número brasileiro com DDI +55”.
+- Quando o WhatsApp entrega apenas um identificador LID, o bot usa `phoneNumber`, `participantPn` ou o mapeamento PN disponível na sessão. Se o telefone continuar indisponível, não expulsa por suposição: registra a limitação para evitar remover participante brasileiro por engano.
+- Mensagens de comandos, advertências, alertas de blitz, boas-vindas, despedidas e GOUTY ALERTA foram revisadas para um tom brasileiro mais solto e natural, sem exagerar nas gírias.
+- Mantidas as regras anteriores: grupo exclusivo, administradores/dono isentos, mídia e encaminhados liberados, informes/perguntas de blitz fora do anti-flood e anti-repetição, e sem banimento automático.
+
 ## 1.0.14 — Todas as mídias liberadas; sem punição por repetição de informes/perguntas de blitz
 
 - Fixados como permanentemente desligados anti-mídia, anti-encaminhado, anti-status, anti-enquete, anti-contato, anti-figurinha e anti-visualização única.

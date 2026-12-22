@@ -1,4 +1,4 @@
-# GOUTY GUARD 1.0.14 — Moderação para grupos de blitz
+# GOUTY GUARD 1.0.15 — Moderação para grupos de blitz
 
 O GOUTY GUARD ajuda a proteger e administrar o grupo de blitz configurado. Ele funciona no Termux, Linux ou servidor. A conta do WhatsApp fica conectada no aparelho que executa o bot. O painel GOUTY DEV é opcional.
 
@@ -191,7 +191,7 @@ npm run atualizar
 Os comandos em inglês da versão anterior continuam aceitos como atalhos antigos. Os comandos em português deste manual são os recomendados.
 
 
-## Política de mídia da versão 1.0.14
+## Política de mídia da versão 1.0.15
 
 Todos os tipos de mídia, anexos, Status, enquetes, contatos, figurinhas, mensagens de visualização única e encaminhamentos são liberados. Não existem comandos nem opções de painel para bloquear esses conteúdos. O anti-flood conta somente mensagens de texto; informes e perguntas sobre blitz não recebem advertência por repetição/flood. O anti-link e o anti-convite continuam ativos, inclusive em legendas.
 
@@ -213,3 +213,12 @@ No PV do bot, o proprietário pode usar `!menu`, `!teste-pv` (diagnóstico do co
 ## Envio do GOUTY ALERTA
 
 O APK fornecido (`GOUTY-ALERTA-1.0.32.apk`) fica incluído em `media/`. O proprietário pode usar `!enviarapk` no grupo ou no PV depois de selecionar o grupo. O bot envia o APK como documento, publica uma mensagem de instalação e marca os participantes em blocos de até 100 menções por mensagem. O envio é manual e só acontece quando o proprietário chama o comando.
+
+
+## Entrada restrita ao Brasil — versão 1.0.15
+
+Ao entrar no grupo ou pedir aprovação, o telefone é validado pelo DDI `+55`, DDD brasileiro válido e formato nacional. Número estrangeiro, sem DDI `+55` ou com DDD não brasileiro é removido ou tem o pedido recusado. O bot avisa no grupo: “Aqui não aceitamos spam ou números fora do Brasil. Só entra número brasileiro com DDI +55”.
+
+O WhatsApp pode identificar alguns participantes só por LID (`@lid`). O bot tenta achar o telefone por `phoneNumber`, `participantPn`, `participantAlt` ou pelo mapeamento local da sessão Baileys. Se o telefone não estiver disponível, o bot registra o caso e não remove por suposição — evita expulsar um brasileiro por engano e também não envia boas-vindas sem ter validado o DDI.
+
+As mensagens do bot no grupo e no PV foram revistas para um tom brasileiro mais solto, de conversa normal, com gírias leves e sem exagero.
