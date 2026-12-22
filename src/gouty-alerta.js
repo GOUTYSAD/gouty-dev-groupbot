@@ -92,7 +92,7 @@ export class GoutyAlertaClient {
           'Content-Type': 'application/json',
           'X-GA-App': '1',
           'X-GA-BOT-TOKEN': this.apiToken,
-          'User-Agent': 'GOUTY-GUARD/1.0.15'
+          'User-Agent': 'GOUTY-GUARD/1.0.16'
         },
         body: JSON.stringify(body),
         signal: controller.signal,

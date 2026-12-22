@@ -361,6 +361,39 @@ for (const [id, participant] of [['lid-owner-link', lidOwner], ['lid-admin-link'
 assert.equal(getStrikes(lidRoleGroup, lidOwner).length, 0, 'proprietário em LID não recebe advertência');
 assert.equal(getStrikes(lidRoleGroup, lidAdmin).length, 0, 'administrador em LID não recebe advertência');
 
+// Regression: the configured owner must be able to use !banir from the group
+// even when Baileys supplies only @lid in the message event and the phone
+// exists only in the session's LID→PN map. A different group admin remains denied.
+const ownerBanLid = '998877665544332212@lid';
+const ownerBanPn = `${OWNER}@s.whatsapp.net`;
+const otherAdminBan = '5511888777666@s.whatsapp.net';
+const ownerBanCalls = [];
+const ownerBanSocket = {
+  ...mockSocket,
+  signalRepository: { lidMapping: { getPNForLID: async lid => lid === ownerBanLid ? ownerBanPn : null } },
+  groupMetadata: async () => ({ subject: 'Grupo exclusivo', participants: [
+    { id: botId, admin: 'admin' },
+    { id: ownerBanLid, admin: 'admin' },
+    { id: otherAdminBan, admin: 'admin' },
+    { id: target, admin: null }
+  ] }),
+  groupParticipantsUpdate: async (...args) => { ownerBanCalls.push(['groupParticipantsUpdate', ...args]); return [{ status: '200' }]; },
+  sendMessage: async (...args) => ownerBanCalls.push(['sendMessage', ...args])
+};
+await handleGroupMessage(ownerBanSocket, {
+  key: { remoteJid: TARGET_GROUP_ID, participant: ownerBanLid, id: 'owner-ban-via-lid' },
+  message: { extendedTextMessage: { text: '!banir @5511999999999 teste do dono', contextInfo: { mentionedJid: [target] } } }
+});
+assert.ok(ownerBanCalls.some(call => call[0] === 'groupParticipantsUpdate' && call[1] === TARGET_GROUP_ID && call[2][0] === target && call[3] === 'remove'), 'o dono configurado consegue executar !banir no grupo mesmo quando a mensagem chega apenas como @lid');
+assert.equal(isBanned(TARGET_GROUP_ID, target), true, 'o banimento autorizado pelo proprietário fica registrado');
+const ownerBanActionCount = ownerBanCalls.filter(call => call[0] === 'groupParticipantsUpdate').length;
+await handleGroupMessage(ownerBanSocket, {
+  key: { remoteJid: TARGET_GROUP_ID, participant: otherAdminBan, id: 'admin-ban-denied' },
+  message: { extendedTextMessage: { text: '!banir @5511999999999 teste da ADM', contextInfo: { mentionedJid: [target] } } }
+});
+assert.equal(ownerBanCalls.filter(call => call[0] === 'groupParticipantsUpdate').length, ownerBanActionCount, 'outro administrador não recebe permissão para !banir');
+assert.ok(ownerBanCalls.some(call => call[0] === 'sendMessage' && String(call[2]?.text || '').includes('Banir é só com o dono do bot')), 'outro administrador recebe a orientação de que banir é exclusivo do dono');
+
 // In the blitz profile, ordinary members may also send media and forwarded reports.
 // A caption with blitz context alerts the team but is not deleted or warned.
 const mediaAllowedGroup = '120363000000000043@g.us';

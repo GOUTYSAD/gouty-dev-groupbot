@@ -76,10 +76,10 @@ async function resolveParticipantPhone(socket, participant, metadata = null) {
 
   if (typeof participant === 'string') add(participant);
   else if (participant && typeof participant === 'object') {
-    for (const field of ['phoneNumber', 'participantPn', 'participantAlt', 'jid', 'id', 'lid']) add(participant[field]);
+    for (const field of ['phoneNumber', 'participantPn', 'participantAlt', 'senderPn', 'senderLid', 'participantLid', 'jid', 'id', 'lid']) add(participant[field]);
   }
   if (member && typeof member === 'object') {
-    for (const field of ['phoneNumber', 'participantPn', 'participantAlt', 'id', 'jid', 'lid']) add(member[field]);
+    for (const field of ['phoneNumber', 'participantPn', 'participantAlt', 'senderPn', 'senderLid', 'participantLid', 'id', 'jid', 'lid']) add(member[field]);
   }
   for (const candidate of candidates) {
     const number = phoneDigitsFromIdentity(candidate);
@@ -102,6 +102,27 @@ async function resolveParticipantPhone(socket, participant, metadata = null) {
     }
   }
   return { phoneNumber: '', member };
+}
+
+async function enrichGroupSenderIdentities(socket, senderCandidates, metadata) {
+  const enriched = [...senderCandidates];
+  const seen = new Set(enriched.map(value => normalizeJid(value)));
+
+  // Group messages may contain only participant @lid even though the linked
+  // Baileys session already knows the corresponding phone-number JID. Resolve
+  // every supplied identity before command authorization, especially !banir.
+  for (const candidate of senderCandidates) {
+    const resolved = await resolveParticipantPhone(socket, candidate, metadata);
+    const number = phoneDigitsFromIdentity(resolved.phoneNumber);
+    if (!number) continue;
+    const phoneJid = `${number}@s.whatsapp.net`;
+    const key = normalizeJid(phoneJid);
+    if (!seen.has(key)) {
+      enriched.push(phoneJid);
+      seen.add(key);
+    }
+  }
+  return enriched;
 }
 
 const FOREIGN_NUMBER_NOTICE = '🚫 Salve, família! Aqui não aceitamos spam ou números fora do Brasil. Só entra número brasileiro com DDI +55, beleza? Se seu número é do Brasil e deu ruim, chama um ADM pra conferir.';
@@ -246,15 +267,20 @@ function identityParts(value) {
     const entries = [
       ['id', value.id], ['jid', value.jid], ['lid', value.lid],
       ['phoneNumber', value.phoneNumber], ['participantAlt', value.participantAlt],
-      ['participantPn', value.participantPn], ['participantLid', value.participantLid]
+      ['participantPn', value.participantPn], ['participantLid', value.participantLid],
+      ['senderPn', value.senderPn], ['senderLid', value.senderLid]
     ];
     return entries.flatMap(([field, raw]) => {
       if (!raw) return [];
       const normalized = normalizeJid(raw);
       const out = [normalized];
-      // Only phone-number fields and standard phone JIDs are compared numerically.
-      // An @lid identifier is never interpreted as a phone number.
-      if (field === 'phoneNumber' || normalized.endsWith('@s.whatsapp.net')) {
+      // Only phone-number fields, bare numeric PN/alternate fields and standard
+      // phone JIDs are compared numerically. An @lid identifier is never treated
+      // as a phone number, even when its local part contains many digits.
+      const isPhoneField = ['phoneNumber', 'participantPn', 'participantAlt', 'senderPn'].includes(field);
+      const isBarePhone = isPhoneField && !normalized.includes('@');
+      if (isPhoneField && normalized.endsWith('@lid')) return out;
+      if (normalized.endsWith('@s.whatsapp.net') || (isPhoneField && isBarePhone)) {
         const number = digits(normalized);
         if (number.length >= 10 && number.length <= 15) out.push(`phone:${number}`);
       }
@@ -1143,8 +1169,14 @@ export async function handleGroupMessage(socket, msg) {
     msg.key?.participantAlt,
     msg.key?.participantPn,
     msg.key?.participantLid,
+    msg.key?.senderPn,
+    msg.key?.senderLid,
     msg.participant,
     msg.participantAlt,
+    msg.participantPn,
+    msg.participantLid,
+    msg.senderPn,
+    msg.senderLid,
     ...(msg.key?.fromMe ? [socket?.user?.id, socket?.user?.lid, socket?.user?.phoneNumber] : [])
   ].filter(Boolean);
   if (!senderCandidates.length) return;
@@ -1158,12 +1190,15 @@ export async function handleGroupMessage(socket, msg) {
     return;
   }
 
-  const senderMember = findParticipant(metadata, senderCandidates);
-  const sender = senderMember?.id || senderMember?.jid || senderMember?.lid || senderCandidates[0];
-  const senderIdentity = [...senderCandidates, senderMember].filter(Boolean);
+  // Resolve PN from the session's LID map before deciding owner-only commands.
+  // This is required for group messages too; PV handling already had this fallback.
+  const resolvedSenderCandidates = await enrichGroupSenderIdentities(socket, senderCandidates, metadata);
+  const senderMember = findParticipant(metadata, resolvedSenderCandidates);
+  const sender = senderMember?.id || senderMember?.jid || senderMember?.lid || resolvedSenderCandidates[0];
+  const senderIdentity = [...resolvedSenderCandidates, senderMember].filter(Boolean);
   const senderCanBypassModeration = matchesOwner(senderIdentity, metadata)
     || isGroupAdminParticipant(senderMember, metadata)
-    || senderCandidates.some(candidate => sameParticipant(candidate, [socket?.user?.id, socket?.user?.lid, socket?.user?.phoneNumber].filter(Boolean)));
+    || resolvedSenderCandidates.some(candidate => sameParticipant(candidate, [socket?.user?.id, socket?.user?.lid, socket?.user?.phoneNumber].filter(Boolean)));
 
   const config = getGroupConfig(groupId);
   const botAdmin = isBotAdmin(socket, metadata);

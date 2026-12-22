@@ -1,3 +1,12 @@
+## 1.0.16 — Reconhecimento do dono no comando !banir por PN/LID
+
+- Corrigida a autorização do `!banir` no grupo: antes de validar o comando, o bot agora tenta resolver os identificadores `@lid` do remetente para o JID de telefone usando o mapeamento PN/LID da sessão Baileys.
+- Acrescentados os campos alternativos `senderPn`, `senderLid`, `participantPn` e `participantLid` ao conjunto de identidades recebidas.
+- A comparação do proprietário reconhece PN em formato internacional e nacional quando o WhatsApp expõe o número em campo alternativo sem sufixo JID. Um LID nunca é interpretado pelos seus dígitos como telefone.
+- `!banir` continua exclusivo do proprietário configurado `+55 91 98144-8300` (`5591981448300`). Outros administradores continuam sem permissão para banir.
+- Incluído teste de regressão de ponta a ponta: dono que chega somente como `@lid` e tem PN resolvido pela sessão consegue banir; administrador diferente recebe a negativa e nenhuma remoção acontece.
+- Testes executados com socket simulado; a confirmação final depende do WhatsApp conectado e do bot ter permissão de administrador no grupo.
+
 ## 1.0.15 — Entrada só para números brasileiros e mensagens mais naturais
 
 - Ao entrar ou pedir entrada, o número é conferido pelo DDI +55, DDD brasileiro válido e formato de telefone nacional.
