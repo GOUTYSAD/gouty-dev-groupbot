@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { goutyAlertaClient, formatNearbyAlerts, distanceMeters } from './gouty-alerta.js';
+import { goutyAlertaClient, formatNearbyAlerts, formatRecentBlitz, distanceMeters } from './gouty-alerta.js';
 let alertaClient = goutyAlertaClient;
 export function configureGoutyAlertaClient(client) { const previous = alertaClient; alertaClient = client || goutyAlertaClient; return previous; }
 import {
@@ -27,6 +27,7 @@ const DISABLED_MEDIA_COMMANDS = new Set([
 const locationCooldown = new Map();
 const groupLocationThrottle = new Map();
 const blitzAlertCooldown = new Map();
+const blitzQuestionQueryCooldown = new Map();
 const LOCATION_REPEAT_MS = 120_000;
 const LOCATION_MOVE_METERS = 250;
 const LOCATION_GROUP_MIN_MS = 2_500;
@@ -456,6 +457,29 @@ export function isBlitzQuestion(value) {
   return /^(?:alguem(?:\s+ai)?\s+(?:sabe|viu|tem\s+noticia)|sera\s+que|onde\s+(?:tem|fica|esta|passa|ta)|quando\s+(?:tem|vai\s+ter|foi)|como\s+(?:esta|ta)|qual\s+(?:o|a|os|as)|quem\s+(?:viu|sabe)|existe\s+(?:alguma\s+)?(?:blitz|fiscalizacao)|vai\s+ter\s+(?:alguma\s+)?(?:blitz|fiscalizacao)|tem\s+(?:alguma|algum)\s+(?:blitz|fiscalizacao)|alguem\s+consegue\s+confirmar|alguem\s+sabe\s+se)\b/.test(text);
 }
 
+export function extractBlitzSearchLocation(value) {
+  const raw = String(value || '').replace(/[\r\n]+/g, ' ').trim();
+  if (!raw) return '';
+  const match = raw.match(/\b(?:em|no|na|perto\s+de|perto\s+da|pr[oó]ximo\s+de|pr[oó]ximo\s+a|na\s+regi[aã]o\s+de|no\s+bairro)\s+(.+)$/i);
+  if (!match) return '';
+  let location = match[1].replace(/[?!.,;:]+$/g, '').trim();
+  location = location.replace(/\s+(?:agora|hoje|por\s+favor|algu[eé]m\s+sabe\s*)$/i, '').trim();
+  if (location.length < 2 || /^(?:agora|hoje|a[ií]|perto|momento|algum\s+lugar)$/i.test(location)) return '';
+  return location.slice(0, 60);
+}
+
+function shouldQueryBlitzQuestion(groupId, sender, text) {
+  const key = `${groupId}:${sender}:${normalizeText(text).slice(0, 100)}`;
+  const now = Date.now();
+  const previous = blitzQuestionQueryCooldown.get(key) || 0;
+  if (now - previous < 15_000) return false;
+  blitzQuestionQueryCooldown.set(key, now);
+  if (blitzQuestionQueryCooldown.size > 1500) {
+    for (const [entry, at] of blitzQuestionQueryCooldown) if (now - at > 5 * 60_000) blitzQuestionQueryCooldown.delete(entry);
+  }
+  return true;
+}
+
 function mentionJidForParticipant(participant) {
   const raw = participant?.id || participant?.jid || participant?.lid || participant?.phoneNumber;
   if (!raw) return null;
@@ -662,7 +686,7 @@ function configSummary(config) {
   const labels = {
     antiLink: 'Bloqueio de links', antiInvite: 'Bloqueio de convites', antiFlood: 'Controle de mensagens em excesso', antiRepeat: 'Bloqueio de repetição',
     antiWords: 'Bloqueio de palavras', antiMention: 'Limite de marcações',
-    welcome: 'Boas-vindas', goodbye: 'Despedida', goutyAlerts: 'Consulta GOUTY ALERTA ao receber localização'
+    welcome: 'Boas-vindas', goodbye: 'Despedida', goutyAlerts: 'Consulta GOUTY ALERTA por localização e pergunta sobre blitz'
   };
   const active = Object.entries(labels).map(([key, label]) => `${config.features?.[key] ? '🟢' : '⚪'} ${label}`).join('\n');
   return `${active}\n📷 Pode mandar mídia, arquivo, localização e encaminhado. Tá tudo liberado.`;
@@ -815,12 +839,12 @@ async function runCommand(socket, msg, groupId, sender, senderIdentity, metadata
   if (command === 'alertas') {
     const enabled = parseToggle(args[0]);
     if (enabled === null) {
-      return reply(`📍 *GOUTY ALERTA* tá ${config.features.goutyAlerts === false ? 'desligado' : 'ligado'}.\nQuando alguém mandar localização, eu confiro os avisos num raio de até 10 km.\nPra mudar: ${prefix}alertas ligar ou ${prefix}alertas desligar.`);
+      return reply(`📍 *GOUTY ALERTA* tá ${config.features.goutyAlerts === false ? 'desligado' : 'ligado'}.\nQuando alguém mandar localização, consulto os avisos em até 10 km. Se alguém perguntar onde tem blitz, mando uma lista dos informes ativos do app.\nPra mudar: ${prefix}alertas ligar ou ${prefix}alertas desligar.`);
     }
     updateGroupConfig(groupId, { features: { goutyAlerts: enabled } });
     config.features.goutyAlerts = enabled;
     return reply(enabled
-      ? '✅ Fechou! GOUTY ALERTA ligado. Quando chegar localização, mostro os avisos que tiverem num raio de 10 km.'
+      ? '✅ Fechou! GOUTY ALERTA ligado. Consulto localização em até 10 km e listo as blitz ativas quando alguém perguntar onde tem.'
       : '⏸️ GOUTY ALERTA desligado por aqui.');
   }
 
@@ -1299,7 +1323,23 @@ export async function handleGroupMessage(socket, msg) {
   // safety checks below still run for the very same message.
   const isBlitzContent = isBlitzReport(text);
   if (isBlitzContent) {
-    await notifyBlitzAdmins(socket, groupId, metadata, msg, text, { ownerOnly: isBlitzQuestion(text) });
+    const isQuestion = isBlitzQuestion(text);
+    await notifyBlitzAdmins(socket, groupId, metadata, msg, text, { ownerOnly: isQuestion });
+    // Quando o membro pergunta onde há blitz, consulta a mesma base do app e
+    // devolve uma lista curta. A exceção não dá advertência nem interfere no anti-link.
+    if (isQuestion && config.features.goutyAlerts !== false && shouldQueryBlitzQuestion(groupId, sender, text)) {
+      const searchLocation = extractBlitzSearchLocation(text);
+      try {
+        const result = await alertaClient.queryRecentBlitz(searchLocation);
+        await socket.sendMessage(groupId, { text: formatRecentBlitz(result) }, { quoted: msg });
+        logEvent('gouty-alerta', `${result.count} informe(s) de blitz consultado(s) por pergunta${searchLocation ? ` em ${searchLocation}` : ''}.`, 'info', { groupId });
+      } catch (error) {
+        logEvent('gouty-alerta', `Falha na consulta de blitz por texto: ${error.message}`, 'warning', { groupId });
+        await socket.sendMessage(groupId, {
+          text: `⚠️ O GOUTY ALERTA não respondeu agora. Tenta de novo daqui a pouco.\n\n📲 App: https://app.gouty.com.br/alerta/instalar.html?r=Q7F5NW\n👥 Grupo: https://chat.whatsapp.com/EZdtbBoP4UrLl81dw94FT4?s=cl&p=a&iam=2`
+        }, { quoted: msg }).catch(() => {});
+      }
+    }
   }
 
   if (!config.active || !botAdmin) return;

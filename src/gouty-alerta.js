@@ -1,6 +1,7 @@
 export const GOUTY_ALERTA_API = String(process.env.GOUTY_ALERTA_API_URL || 'https://app.gouty.com.br/alerta/api.php').trim();
 export const GOUTY_ALERTA_INSTALL_URL = 'https://app.gouty.com.br/alerta/instalar.html?r=Q7F5NW';
 export const DEFAULT_RADIUS_KM = 10;
+export const GOUTY_ALERTA_GROUP_URL = 'https://chat.whatsapp.com/EZdtbBoP4UrLl81dw94FT4?s=cl&p=a&iam=2';
 const TOKEN_RE = /^[a-f0-9]{64}$/i;
 const ALERT_LABELS = Object.freeze({
   blitz: ['🚔', 'Blitz'],
@@ -92,7 +93,7 @@ export class GoutyAlertaClient {
           'Content-Type': 'application/json',
           'X-GA-App': '1',
           'X-GA-BOT-TOKEN': this.apiToken,
-          'User-Agent': 'GOUTY-GUARD/1.0.17'
+          'User-Agent': 'GOUTY-GUARD/1.0.18'
         },
         body: JSON.stringify(body),
         signal: controller.signal,
@@ -140,6 +141,23 @@ export class GoutyAlertaClient {
 
     return { alerts, count: alerts.length, radiusKm: radius, source: 'GOUTY ALERTA' };
   }
+
+  async queryRecentBlitz(search = '') {
+    const cleanedSearch = String(search || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 60);
+    const response = await this.request({ mode: 'recent_blitz', ...(cleanedSearch ? { search: cleanedSearch } : {}) });
+    const alerts = (Array.isArray(response.alerts) ? response.alerts : [])
+      .filter(alert => alert && String(alert.t || '').toLowerCase() === 'blitz'
+        && validCoordinates(Number(alert.lat), Number(alert.lng)))
+      .map(alert => ({
+        id: String(alert.id || ''), t: 'blitz', lat: Number(alert.lat), lng: Number(alert.lng),
+        ad: String(alert.ad || '').slice(0, 140), ref: String(alert.ref || '').slice(0, 120),
+        ts: Number(alert.ts || 0), ex: Number(alert.ex || 0), ok: Number(alert.ok || 0),
+        distanceMeters: null
+      }))
+      .filter(alert => !alert.ex || alert.ex > Date.now())
+      .sort((a, b) => b.ts - a.ts);
+    return { alerts, count: alerts.length, source: 'GOUTY ALERTA', mode: 'recent_blitz', search: cleanedSearch };
+  }
 }
 
 function formatDistance(meters) {
@@ -162,7 +180,7 @@ function formatAge(timestamp) {
 export function formatNearbyAlerts(result, radiusKm = DEFAULT_RADIUS_KM) {
   const alerts = Array.isArray(result?.alerts) ? result.alerts : [];
   if (!alerts.length) {
-    return `📍 *GOUTY ALERTA — RAIO DE ${radiusKm} KM*\n\n✅ Por aqui não apareceu nenhum aviso público ativo perto dessa localização.\n\n🔎 Consulta feita no GOUTY ALERTA.`;
+    return `📍 *GOUTY ALERTA — RAIO DE ${radiusKm} KM*\n\n✅ Por aqui não apareceu nenhum aviso público ativo perto dessa localização.\n\n📲 App: ${GOUTY_ALERTA_INSTALL_URL}\n👥 Grupo: ${GOUTY_ALERTA_GROUP_URL}`;
   }
 
   const lines = [
@@ -184,6 +202,34 @@ export function formatNearbyAlerts(result, radiusKm = DEFAULT_RADIUS_KM) {
   });
   if (alerts.length > shown.length) lines.push(`… e mais ${alerts.length - shown.length} alerta(s) na região.`, '');
   lines.push('Consulta feita no *GOUTY ALERTA*. Confere as informações antes de compartilhar como confirmadas.');
+  lines.push(`📲 App: ${GOUTY_ALERTA_INSTALL_URL}`);
+  lines.push(`👥 Grupo: ${GOUTY_ALERTA_GROUP_URL}`);
+  return lines.join('\n').trim();
+}
+
+export function formatRecentBlitz(result) {
+  const alerts = Array.isArray(result?.alerts) ? result.alerts : [];
+  const search = String(result?.search || '').trim();
+  const heading = search ? `🚔 *BLITZ REGISTRADAS — ${search.toLocaleUpperCase('pt-BR')}*` : '🚔 *ÚLTIMOS INFORMES DE BLITZ*';
+  const lines = [heading];
+  if (!alerts.length) {
+    lines.push('', search
+      ? 'Não achei blitz ativa registrada nesse local agora.'
+      : 'Não apareceu nenhuma blitz ativa registrada no GOUTY ALERTA agora.',
+    'Se tiver uma localização, manda aqui no grupo que faço uma consulta por perto.');
+  } else {
+    lines.push('', `Achei ${alerts.length} informe(s) ativo(s):`, '');
+    if (!search) lines.push('_Sem local na pergunta: mostrando os informes ativos mais recentes do app, não necessariamente perto de quem perguntou._', '');
+    alerts.slice(0, 8).forEach((alert, index) => {
+      const place = String(alert.ref || alert.ad || 'Local não informado').replace(/[\r\n]+/g, ' ').trim().slice(0, 110);
+      const age = formatAge(alert.ts);
+      lines.push(`${index + 1}. 🚔 *Blitz* — ${place}`);
+      if (age) lines.push(`   🕒 ${age}`);
+      if (Number(alert.ok) > 0) lines.push(`   ✅ ${Number(alert.ok)} confirmação(ões)`);
+    });
+    lines.push('', '_São informes colaborativos e podem mudar. Confira antes de considerar confirmado._');
+  }
+  lines.push('', `📲 *Baixe o app:* ${GOUTY_ALERTA_INSTALL_URL}`, `👥 *Grupo da comunidade:* ${GOUTY_ALERTA_GROUP_URL}`);
   return lines.join('\n').trim();
 }
 

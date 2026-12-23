@@ -1,4 +1,4 @@
-GOUTY GUARD 1.0.17 — PROJETO INDEPENDENTE
+GOUTY GUARD 1.0.18 — PROJETO INDEPENDENTE
 
 Esta pasta é o código completo do bot, pronto para ser publicado no GitHub ou instalado separadamente.
 Ela é byte a byte equivalente à pasta bot-template/ desta distribuição.

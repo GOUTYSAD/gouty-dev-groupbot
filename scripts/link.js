@@ -38,7 +38,7 @@ try {
       code,
       label: process.env.GOUTY_DEVICE_NAME || 'Termux',
       platform: `${process.platform} ${process.arch}`,
-      version: '1.0.17'
+      version: '1.0.18'
     }),
     signal: controller.signal
   });

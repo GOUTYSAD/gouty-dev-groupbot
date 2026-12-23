@@ -13,8 +13,8 @@ const {
   TARGET_GROUP_ID, isTargetGroup
 } = store;
 const moderation = await import('../src/moderation.js');
-const { getMessageText, matchesOwner, matchesGroupCreator, performGroupAction, handleGroupMessage, handleOwnerPrivateMessage, handleGroupParticipantsUpdate, handleGroupJoinRequest, getCachedGroupMetadata, extractSharedLocation, configureGoutyAlertaClient, isBlitzReport, isBlitzQuestion, isBrazilianPhoneNumber } = moderation;
-const { GoutyAlertaClient, formatNearbyAlerts } = await import('../src/gouty-alerta.js');
+const { getMessageText, matchesOwner, matchesGroupCreator, performGroupAction, handleGroupMessage, handleOwnerPrivateMessage, handleGroupParticipantsUpdate, handleGroupJoinRequest, getCachedGroupMetadata, extractSharedLocation, configureGoutyAlertaClient, isBlitzReport, isBlitzQuestion, extractBlitzSearchLocation, isBrazilianPhoneNumber } = moderation;
+const { GoutyAlertaClient, formatNearbyAlerts, formatRecentBlitz, GOUTY_ALERTA_GROUP_URL } = await import('../src/gouty-alerta.js');
 // Simulate an older database: core text/link filters stay on while every
 // media, status and forwarding restriction is forced off for the blitz profile.
 const legacyGroupId = '120363000000000099@g.us';
@@ -111,6 +111,18 @@ assert.equal(alertaResult.alerts[0].distanceMeters, 20);
 assert.equal(alertaResult.alerts[0].ad, 'Avenida de teste');
 assert.ok(formatNearbyAlerts(alertaResult, 10).includes('Blitz') && formatNearbyAlerts(alertaResult, 10).includes('Avenida de teste'));
 assert.ok(formatNearbyAlerts({ alerts: [] }).includes('não apareceu nenhum aviso público ativo'));
+assert.ok(formatNearbyAlerts(alertaResult, 10).includes('https://app.gouty.com.br/alerta/instalar.html?r=Q7F5NW'), 'consulta por localização também divulga o app');
+const recentBlitz = await alertaClientTest.queryRecentBlitz('Belém');
+assert.equal(alertaCalls.at(-1).body.mode, 'recent_blitz', 'pergunta textual usa o modo de informes recentes de blitz');
+assert.equal(alertaCalls.at(-1).body.search, 'Belém', 'passa somente o local extraído para filtrar');
+assert.equal(recentBlitz.alerts[0].t, 'blitz');
+const recentMessage = formatRecentBlitz(recentBlitz);
+assert.ok(recentMessage.includes('Blitz') && recentMessage.includes('Avenida de teste'));
+assert.ok(recentMessage.includes('https://app.gouty.com.br/alerta/instalar.html?r=Q7F5NW'));
+assert.ok(recentMessage.includes(GOUTY_ALERTA_GROUP_URL), 'a resposta inclui o convite da comunidade');
+assert.ok(formatRecentBlitz({ alerts: [] }).includes('Não apareceu nenhuma blitz ativa registrada'));
+assert.equal(extractBlitzSearchLocation('Onde tem blitz na Avenida Augusto Montenegro agora?'), 'Avenida Augusto Montenegro');
+assert.equal(extractBlitzSearchLocation('Alguém sabe se tem blitz?'), '');
 const missingTokenClient = new GoutyAlertaClient({ apiBase: 'https://alerta-teste.invalid/api.php', apiToken: '', fetchImpl: mockAlertaFetch, minIntervalMs: 0 });
 await assert.rejects(missingTokenClient.query(-1.455, -48.49, 10), /GOUTY_ALERTA_API_TOKEN/);
 const badKeyClient = new GoutyAlertaClient({
@@ -667,14 +679,25 @@ assert.ok(getStrikes(ordinaryFloodGroup, target).length > ordinaryFloodWarningsB
 
 const blitzQuestionGroup = '120363000000000024@g.us';
 const questionCallsStart = actionCalls.length;
+const previousQuestionClient = configureGoutyAlertaClient({
+  queryRecentBlitz: async search => ({ count: 1, search, alerts: [{ t: 'blitz', ad: 'Avenida de teste', ts: Date.now(), ok: 2 }] })
+});
 await handleGroupMessage(mockSocket, {
   key: { remoteJid: blitzQuestionGroup, participant: target, id: 'blitz-question-1' },
   message: { conversation: 'Alguém sabe se tem blitz na avenida?' }
 });
-const questionNotice = actionCalls.slice(questionCallsStart).find(call => call[0] === 'sendMessage' && call[1] === blitzQuestionGroup && String(call[2]?.text || '').includes('PERGUNTARAM SOBRE BLITZ'));
+const questionCalls = actionCalls.slice(questionCallsStart).filter(call => call[0] === 'sendMessage' && call[1] === blitzQuestionGroup);
+const questionNotice = questionCalls.find(call => String(call[2]?.text || '').includes('PERGUNTARAM SOBRE BLITZ'));
 assert.ok(questionNotice, 'pergunta sobre blitz gera aviso específico');
 assert.deepEqual(questionNotice[2].mentions, [`${OWNER}@s.whatsapp.net`], 'pergunta marca exclusivamente o dono 91981448300');
 assert.ok(String(questionNotice[2].text || '').includes(`@${OWNER}`), 'pergunta inclui a menção visível do dono');
+const questionList = questionCalls.find(call => String(call[2]?.text || '').includes('BLITZ REGISTRADAS — AVENIDA'));
+assert.ok(questionList, 'pergunta textual dispara uma lista consultada no GOUTY ALERTA');
+assert.ok(String(questionList[2].text || '').includes('Avenida de teste'), 'lista mostra o local do informe ativo');
+assert.ok(String(questionList[2].text || '').includes('https://app.gouty.com.br/alerta/instalar.html?r=Q7F5NW'), 'lista divulga o link do aplicativo');
+assert.ok(String(questionList[2].text || '').includes('https://chat.whatsapp.com/EZdtbBoP4UrLl81dw94FT4?s=cl&p=a&iam=2'), 'lista divulga o link do grupo');
+assert.equal(getStrikes(blitzQuestionGroup, target).length, 0, 'pergunta e consulta não geram advertência');
+configureGoutyAlertaClient(previousQuestionClient);
 
 const adminBlitzGroup = '120363000000000025@g.us';
 const adminMessageCallsStart = actionCalls.length;

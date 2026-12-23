@@ -1,4 +1,4 @@
-# GOUTY GUARD 1.0.17 — Moderação para grupos de blitz
+# GOUTY GUARD 1.0.18 — Moderação para grupos de blitz
 
 O GOUTY GUARD ajuda a proteger e administrar o grupo de blitz configurado. Ele funciona no Termux, Linux ou servidor. A conta do WhatsApp fica conectada no aparelho que executa o bot. O painel GOUTY DEV é opcional.
 
@@ -85,14 +85,14 @@ Envie `!menu` no grupo para ver a lista. Os comandos abaixo são em português. 
 
 ## Consultar alertas próximos no GOUTY ALERTA
 
-Quando alguém compartilhar uma localização no grupo, o bot consulta os alertas públicos ativos do GOUTY ALERTA em um raio fixo de 10 km e responde com uma lista ordenada pela distância.
+Quando alguém compartilhar uma localização no grupo, o bot consulta os alertas públicos ativos do GOUTY ALERTA em um raio fixo de 10 km e responde com uma lista ordenada pela distância. Quando um membro comum perguntar onde tem blitz, o bot consulta os informes de blitz ativos e responde com uma lista curta, incluindo o app e o convite da comunidade.
 
 - `!alertas` mostra a situação da função.
 - `!alertas ligar` ativa a consulta naquele grupo.
 - `!alertas desligar` desativa a consulta naquele grupo.
 - A função vem ligada por padrão e pode ser configurada separadamente em cada grupo.
 - O bot usa a rota exclusiva `api.php?p=bot.alertas`, protegida por uma chave privada de leitura.
-- A rota consulta diretamente o banco SQLite do GOUTY ALERTA; não cria usuário visitante e não usa a rota de sincronização do aplicativo.
+- A rota consulta diretamente o banco SQLite do GOUTY ALERTA; não cria usuário visitante e não usa a rota de sincronização do aplicativo. O modo `recent_blitz` lista até oito informes de blitz ativos; `nearby` consulta até 10 km.
 - A rota devolve somente alertas públicos ativos, distância, tipo, endereço, horário e confirmações. Não devolve SOS privado, telefone, autor, conta ou localização de outros usuários.
 - A localização compartilhada no WhatsApp é usada apenas para calcular a consulta. O bot não a salva como GPS contínuo.
 

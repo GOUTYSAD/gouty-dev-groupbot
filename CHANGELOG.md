@@ -1,3 +1,13 @@
+## 1.0.18 — Consulta de blitz por pergunta + API compartilhada
+
+- Mensagens interrogativas como “onde tem blitz?” consultam a rota privada `bot.alertas` do GOUTY ALERTA.
+- A resposta é uma lista curta dos informes de blitz ativos, ordenada pelos mais recentes, ou filtrada pelo local citado quando reconhecido.
+- A lista inclui endereço/referência, idade do informe e confirmações; não apresenta autor nem dados privados.
+- A resposta inclui o link de instalação do aplicativo e o convite do grupo da comunidade.
+- A consulta usa a mesma base SQLite do GOUTY ALERTA; não cria uma segunda lista de ocorrências.
+- Mantida a regra: ADM/dono não dispara alertas; pergunta de membro marca somente o dono e não gera advertência por repetição/flood.
+- Implementada a rota protegida `POST api.php?p=bot.alertas` no GOUTY ALERTA 3.27.81, com chave de 64 caracteres e limite de consultas.
+
 ## 1.0.17 — Criador do grupo autorizado ao !banir
 
 - O comando manual `!banir` agora aceita somente duas identidades: o proprietário configurado `+55 91 98144-8300` e o criador real do grupo.

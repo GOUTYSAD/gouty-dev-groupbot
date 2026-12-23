@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_FILE = path.join(ROOT, 'config', 'agent.json');
-const BOT_VERSION = '1.0.17';
+const BOT_VERSION = '1.0.18';
 
 function readAgentConfig() {
   try {
