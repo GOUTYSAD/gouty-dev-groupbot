@@ -43,8 +43,8 @@ function safeJson(text) {
 
 function makeHttpError(status, payload) {
   const messages = {
-    bot_not_configured: 'O GOUTY ALERTA ainda não tá com a chave do GOUTY GUARD configurada. Confere se a mesma chave tá no config.php do ALERTA e no .env do bot.',
-    bot_unauthorized: 'A chave do GOUTY GUARD não bate com a que tá no GOUTY ALERTA. Confere as duas configurações.',
+    bot_not_configured: 'O GOUTY GUARD ainda não foi vinculado. Gere um código em Configuração > GOUTY GUARD no painel do GOUTY ALERTA e execute o comando no Termux.',
+    bot_unauthorized: 'Este terminal não está vinculado ou foi revogado. Gere um novo código no painel do GOUTY ALERTA e vincule novamente.',
     bad_position: 'Essa localização não veio certinha. Manda a localização de novo pra eu conferir.',
     rate_limited: 'Teve consulta demais no GOUTY ALERTA agora. Dá um tempinho e tenta de novo.'
   };
@@ -79,7 +79,7 @@ export class GoutyAlertaClient {
 
   async request(body) {
     if (!TOKEN_RE.test(this.apiToken)) {
-      throw new Error('Falta configurar a chave GOUTY_ALERTA_API_TOKEN no .env do bot e a mesma chave no config.php do GOUTY ALERTA.');
+      throw new Error('O GOUTY GUARD ainda não está vinculado ao GOUTY ALERTA. No painel, gere um código e execute: npm run vincular-alerta -- --code CODIGO');
     }
     if (typeof this.fetchImpl !== 'function') throw new Error('Esse Node.js não liberou o recurso de internet (fetch). Atualiza o Node.js pra continuar.');
     await this.waitTurn();
@@ -93,7 +93,7 @@ export class GoutyAlertaClient {
           'Content-Type': 'application/json',
           'X-GA-App': '1',
           'X-GA-BOT-TOKEN': this.apiToken,
-          'User-Agent': 'GOUTY-GUARD/1.0.18'
+          'User-Agent': 'GOUTY-GUARD/1.0.19'
         },
         body: JSON.stringify(body),
         signal: controller.signal,

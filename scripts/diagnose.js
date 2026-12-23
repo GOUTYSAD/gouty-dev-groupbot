@@ -36,8 +36,8 @@ if (!alertaToken) {
 }
 const alertaTokenOk = /^[a-f0-9]{64}$/i.test(alertaToken);
 add('Integração GOUTY ALERTA', alertaTokenOk, alertaTokenOk
-  ? 'chave local encontrada (o segredo não será exibido)'
-  : 'chave ainda não configurada. Copie a mesma chave para o .env do bot e para BOT_ALERTA_TOKEN no config.php do GOUTY ALERTA.', 'warn');
+  ? 'credencial individual encontrada (o segredo não será exibido)'
+  : 'terminal ainda não vinculado. Gere um código em Configuração > GOUTY GUARD no painel do ALERTA e execute npm run vincular-alerta -- --code CODIGO.', 'warn');
 
 for (const dependency of ['@whiskeysockets/baileys', 'qrcode-terminal', 'pino', 'dotenv']) {
   try {

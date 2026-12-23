@@ -1,4 +1,4 @@
-# GOUTY GUARD 1.0.18 — Moderação para grupos de blitz
+# GOUTY GUARD 1.0.19 — Moderação para grupos de blitz
 
 O GOUTY GUARD ajuda a proteger e administrar o grupo de blitz configurado. Ele funciona no Termux, Linux ou servidor. A conta do WhatsApp fica conectada no aparelho que executa o bot. O painel GOUTY DEV é opcional.
 
@@ -91,29 +91,25 @@ Quando alguém compartilhar uma localização no grupo, o bot consulta os alerta
 - `!alertas ligar` ativa a consulta naquele grupo.
 - `!alertas desligar` desativa a consulta naquele grupo.
 - A função vem ligada por padrão e pode ser configurada separadamente em cada grupo.
-- O bot usa a rota exclusiva `api.php?p=bot.alertas`, protegida por uma chave privada de leitura.
+- O bot usa a rota exclusiva `api.php?p=bot.alertas`, protegida por uma credencial individual emitida após o pareamento por código curto.
 - A rota consulta diretamente o banco SQLite do GOUTY ALERTA; não cria usuário visitante e não usa a rota de sincronização do aplicativo. O modo `recent_blitz` lista até oito informes de blitz ativos; `nearby` consulta até 10 km.
 - A rota devolve somente alertas públicos ativos, distância, tipo, endereço, horário e confirmações. Não devolve SOS privado, telefone, autor, conta ou localização de outros usuários.
 - A localização compartilhada no WhatsApp é usada apenas para calcular a consulta. O bot não a salva como GPS contínuo.
 
-### Ativar a integração uma única vez
+### Vincular a integração sem chave manual
 
-1. No servidor do GOUTY ALERTA, gere uma chave com `openssl rand -hex 32`.
-2. No arquivo privado `config.php`, que fica ao lado de `api.php`, adicione:
+1. Atualize o GOUTY ALERTA e abra `admin.html`.
+2. Entre em **Configuração > GOUTY GUARD** e toque em **Gerar código de vinculação**.
+3. No Termux, execute o comando exibido no painel, neste formato:
 
-```php
-'BOT_ALERTA_TOKEN' => 'COLE_A_CHAVE_GERADA_AQUI',
+```bash
+cd ~/gouty-dev && npm run vincular-alerta -- --code 6v9f2jwr
 ```
 
-3. No Termux, abra `~/gouty-dev/.env` e adicione a mesma chave:
+4. O código expira em 10 minutos e só pode ser usado uma vez. O Termux troca o código por uma credencial individual, salva no `.env` automaticamente e inicia a integração sem editar `config.php`.
+5. Inicie o bot com `npm run iniciar`.
 
-```env
-GOUTY_ALERTA_API_TOKEN=COLE_A_MESMA_CHAVE_AQUI
-```
-
-4. Reinicie o bot com `npm run iniciar`.
-
-A chave deve ter 64 caracteres hexadecimais. Não a coloque no GitHub, no código público ou em mensagens de grupo. Se for exposta, gere outra e substitua nos dois locais.
+Cada terminal recebe uma credencial diferente. Para desconectar um aparelho, abra **Configuração > GOUTY GUARD** e revogue o terminal correspondente.
 
 Exemplo de resposta:
 

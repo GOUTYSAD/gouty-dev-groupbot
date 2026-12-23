@@ -1,3 +1,10 @@
+# GOUTY GUARD 1.0.19
+
+- Substituída a configuração manual da chave global do GOUTY ALERTA por pareamento de oito caracteres, válido por 10 minutos e de uso único.
+- Adicionado `npm run vincular-alerta -- --code CODIGO`: o Termux recebe e salva automaticamente uma credencial exclusiva no `.env`.
+- O painel do GOUTY ALERTA lista os terminais vinculados e permite revogar cada credencial.
+- Mantida compatibilidade temporária com a chave global antiga para instalações anteriores.
+
 ## 1.0.18 — Consulta de blitz por pergunta + API compartilhada
 
 - Mensagens interrogativas como “onde tem blitz?” consultam a rota privada `bot.alertas` do GOUTY ALERTA.
@@ -6,7 +13,7 @@
 - A resposta inclui o link de instalação do aplicativo e o convite do grupo da comunidade.
 - A consulta usa a mesma base SQLite do GOUTY ALERTA; não cria uma segunda lista de ocorrências.
 - Mantida a regra: ADM/dono não dispara alertas; pergunta de membro marca somente o dono e não gera advertência por repetição/flood.
-- Implementada a rota protegida `POST api.php?p=bot.alertas` no GOUTY ALERTA 3.27.81, com chave de 64 caracteres e limite de consultas.
+- Implementada inicialmente a rota protegida `POST api.php?p=bot.alertas` no GOUTY ALERTA 3.27.81; a versão 1.0.19 acrescenta o pareamento curto e as credenciais individuais.
 
 ## 1.0.17 — Criador do grupo autorizado ao !banir
 

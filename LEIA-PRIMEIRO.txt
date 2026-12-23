@@ -1,4 +1,4 @@
-GOUTY GUARD 1.0.18 — PROJETO INDEPENDENTE
+GOUTY GUARD 1.0.19 — PROJETO INDEPENDENTE
 
 Esta pasta é o código completo do bot, pronto para ser publicado no GitHub ou instalado separadamente.
 Ela é byte a byte equivalente à pasta bot-template/ desta distribuição.
@@ -15,7 +15,7 @@ TERMUX:
 O instalador do painel fornece o comando público personalizado após a publicação no GitHub. Ele instala Git, Node.js e NPM, baixa o repositório e instala as dependências.
 
 COMANDOS LOCAIS:
-  npm run diagnostico   Verifica ambiente, sessão e chave da API sem mostrar segredos
+  npm run diagnostico   Verifica ambiente, sessão e credencial da API sem mostrar segredos
   npm run verificar     Confere sintaxe dos arquivos
   npm run testar        Executa testes internos
   npm run parear        Pareia WhatsApp por código numérico
@@ -28,7 +28,7 @@ IMPORTANTE:
 - O pareamento WhatsApp e a vinculação do terminal ao painel são processos diferentes.
 - O bot precisa continuar rodando no Termux para receber comandos do painel.
 - Não compartilhe .env, data/, config/agent.json, banco SQLite ou arquivos de sessão.
-- A chave GOUTY_ALERTA_API_TOKEN deve ser privada e igual a BOT_ALERTA_TOKEN no GOUTY ALERTA.
+- A credencial GOUTY_ALERTA_API_TOKEN é criada automaticamente pelo comando npm run vincular-alerta e é exclusiva deste terminal.
 
 POLÍTICA DE MÍDIA: nenhum tipo de mídia, Status, anexo ou encaminhamento é bloqueado. Informes e perguntas de blitz podem ser repetidos sem advertência por anti-repetição/flood.
 

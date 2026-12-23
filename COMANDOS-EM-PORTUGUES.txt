@@ -1,4 +1,4 @@
-GOUTY GUARD 1.0.18 — GUIA RÁPIDO
+GOUTY GUARD 1.0.19 — GUIA RÁPIDO
 
 MENU: !menu
 ADM: !adm
@@ -82,5 +82,5 @@ RESTRIÇÃO DO BANIMENTO
 - Se os metadados não identificarem o criador, o bot nega o comando por segurança.
 
 
-CONSULTA AUTOMÁTICA DE BLITZ (1.0.18)
+CONSULTA AUTOMÁTICA DE BLITZ (1.0.19)
 Quando um membro comum perguntar onde tem blitz, o GOUTY GUARD consulta os informes ativos no mesmo banco do GOUTY ALERTA e envia uma lista simples com endereço, horário relativo e confirmações. Se o texto indicar avenida/bairro/cidade, tenta filtrar pelo local. Sem local, mostra os oito informes ativos mais recentes, que não necessariamente ficam perto de quem perguntou. A resposta inclui o link do app e o convite do grupo. Perguntas continuam marcando somente o dono e não geram advertência por repetição/flood.

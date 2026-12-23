@@ -124,12 +124,12 @@ assert.ok(formatRecentBlitz({ alerts: [] }).includes('Não apareceu nenhuma blit
 assert.equal(extractBlitzSearchLocation('Onde tem blitz na Avenida Augusto Montenegro agora?'), 'Avenida Augusto Montenegro');
 assert.equal(extractBlitzSearchLocation('Alguém sabe se tem blitz?'), '');
 const missingTokenClient = new GoutyAlertaClient({ apiBase: 'https://alerta-teste.invalid/api.php', apiToken: '', fetchImpl: mockAlertaFetch, minIntervalMs: 0 });
-await assert.rejects(missingTokenClient.query(-1.455, -48.49, 10), /GOUTY_ALERTA_API_TOKEN/);
+await assert.rejects(missingTokenClient.query(-1.455, -48.49, 10), /ainda não está vinculado ao GOUTY ALERTA/);
 const badKeyClient = new GoutyAlertaClient({
   apiBase: 'https://alerta-teste.invalid/api.php', apiToken: apiKey, minIntervalMs: 0,
   fetchImpl: async () => ({ ok: false, status: 401, text: async () => JSON.stringify({ code: 'bot_unauthorized', error: 'Chave inválida' }) })
 });
-await assert.rejects(badKeyClient.query(-1.455, -48.49, 10), /não bate com a que tá no GOUTY ALERTA/i);
+await assert.rejects(badKeyClient.query(-1.455, -48.49, 10), /não está vinculado ou foi revogado/i);
 await assert.rejects(alertaClientTest.query(999, 999, 10), /ler as coordenadas dessa localização/i);
 await assert.rejects(alertaClientTest.query(-1.455, -48.49, 5), /raio fixo de 10 km/);
 
